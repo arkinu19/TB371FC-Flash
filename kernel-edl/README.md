@@ -15,6 +15,10 @@ Flash는 부트로더가 잠긴 상태에서 정상적으로 검증된 A 슬롯�
 
 ![Flash v1.1.0의 커널 패치 4종 미리보기](flash-ko.png)
 
+### 최소 창에서 확인한 커널 목록
+
+800 × 424 · [한국어](small-ko.png) · [English](small-en.png) · [日本語](small-ja.png) · [简体中文](small-zh-CN.png) · [繁體中文](small-zh-TW.png) · [Tiếng Việt](small-vi.png) · [Русский](small-ru.png)
+
 ## GitHub 목록
 
 Flash는 앱을 시작할 때, 90초마다, 사용자가 새로고침할 때 [펌웨어 저장소](https://github.com/arkinu19/TB371FC-OneUI9/releases)의 일반 릴리즈에서 tb371fc-flash-v1.json과 첨부파일 정보를 확인합니다. 항목의 추가·삭제와 언어별 이름 변경은 해당 릴리즈의 목록에서 관리합니다. ZIP 이름, 크기, SHA-256도 GitHub 첨부파일과 일치해야 합니다.

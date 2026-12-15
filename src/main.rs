@@ -568,6 +568,7 @@ struct App {
     history: History,
     log_view: linear::LogViewer,
     languages: std::sync::Arc<Languages>,
+    fonts: egui::FontDefinitions,
     language: usize,
     automatic: bool,
     lock_choice: usize,
@@ -843,6 +844,9 @@ impl eframe::App for App {
         }
         let audit = std::env::args().any(|a| a == "--layout-audit");
         self.workspace(ctx, &tr, lang);
+        if self.language != lang {
+            ctx.set_fonts(localized_fonts(self.fonts.clone(), self.language));
+        }
         if self.port_prompt.is_none() {
             self.port_prompt = self.port_prompts.as_ref().and_then(|rx| rx.try_recv().ok());
         }
@@ -990,6 +994,28 @@ fn display_language() {
         assert_eq!(preferred(&data.names, "English", id), (1, false));
     }
 }
+// Avoid mixing Chinese glyphs from Korean and Japanese fonts on one baseline.
+fn localized_fonts(mut fonts: egui::FontDefinitions, lang: usize) -> egui::FontDefinitions {
+    let cjk = ["YuGothM.ttc", "msyh.ttc", "msjh.ttc"];
+    let primary = match lang {
+        3 => Some(cjk[1]),
+        4 => Some(cjk[2]),
+        _ => None,
+    };
+    for family in fonts.families.values_mut() {
+        family.retain(|name| !cjk.contains(&name.as_str()));
+        for name in cjk {
+            if fonts.font_data.contains_key(name) {
+                if primary == Some(name) {
+                    family.insert(0, name.into());
+                } else {
+                    family.push(name.into());
+                }
+            }
+        }
+    }
+    fonts
+}
 fn main() -> Result<()> {
     if let Some(arg) = std::env::args()
         .nth(1)
@@ -1133,7 +1159,8 @@ fn main() -> Result<()> {
             fonts
                 .families
                 .insert(egui::FontFamily::Name("heading".into()), heading);
-            cc.egui_ctx.set_fonts(fonts);
+            cc.egui_ctx
+                .set_fonts(localized_fonts(fonts.clone(), language));
             linear::theme(&cc.egui_ctx);
             let mut history = History::new();
             let preview_driver = preview.then(|| {
@@ -1168,6 +1195,7 @@ fn main() -> Result<()> {
                 home().join("packages")
             };
             Ok(Box::new(App {
+                fonts,
                 port_prompts: None,
                 port_prompt: (preview && std::env::args().any(|s| s == "--preview-port"))
                     .then(manual_port::preview),
