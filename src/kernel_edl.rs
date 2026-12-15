@@ -1,35 +1,103 @@
-//! KOTA3 revision 2 repackaged for TB371FC EDL. Only the reviewed ZIPs
-//! and the four local XML names are eligible. Never infer a base from ROM labels.
+//! GitHub supplies the visible packages and the signed KOTA3 routing table.
+//! The client owns the trust key, device checks and allowed partition layout.
 use super::*;
+use std::collections::HashSet;
 
-const INDEX: &str = include_str!("../kernel-edl/kernel_manifest.kmi");
-const MANIFEST: &str = include_str!("../kernel-edl/tb371fc-flash-v1.json");
 pub const XMLS: &str = "rawprogram_kernel_r5.xml,rawprogram_kernel_r43.xml,rawprogram_kernel_r7.xml,rawprogram_kernel_r93.xml";
+const BASES: [&str; 4] = ["r5", "r43", "r7", "r93"];
 
-pub fn approved(p: &Value) -> bool {
-    static PINS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let pins = PINS.get_or_init(|| serde_json::from_str(MANIFEST).expect("bundled EDL index"));
-    pins["packages"]
-        .as_array()
-        .is_some_and(|rows| rows.contains(p))
+pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
+    if !kernel_signature::verify(index) {
+        return Err("Invalid kernel signature".into());
+    }
+    let mut lines = index.lines();
+    let revision = lines
+        .next()
+        .and_then(|h| h.strip_prefix("KOTA3|TB371FC|spinel|"))
+        .ok_or("Invalid kernel index")?
+        .parse::<u32>()?;
+    if revision < 2 || lines.next_back().is_none() {
+        return Err("Unsupported kernel index".into());
+    }
+    let mut sources = HashSet::new();
+    let mut targets = HashSet::new();
+    for line in lines {
+        let r: [&str; 9] = line
+            .split('|')
+            .collect::<Vec<_>>()
+            .try_into()
+            .map_err(|_| "Invalid kernel entry")?;
+        if !BASES.contains(&r[0])
+            || !sources.insert(r[4])
+            || r[2].parse::<u32>()? == 0
+            || !r[4..=6].iter().all(|s| releases::sha_text(s))
+            || if r[7] == "-" {
+                r[8] != "0"
+            } else {
+                !releases::sha_text(r[7])
+                    || r[8].parse::<u64>()? == 0
+                    || !targets.insert((r[0], r[1]))
+            }
+        {
+            return Err("Invalid kernel route".into());
+        }
+    }
+    for item in items.iter_mut().filter(|p| kind(p) == "kernel_edl") {
+        let family = item["variant"].as_str().ok_or("Missing kernel variant")?;
+        if !BASES.iter().all(|b| targets.contains(&(*b, family))) {
+            return Err("Missing installation base".into());
+        }
+        item["kernel_index"] = index.into();
+    }
+    Ok(())
 }
 
-fn rows() -> impl Iterator<Item = [&'static str; 9]> {
-    // build.py verifies the RSA signature and exact revision before packaging.
-    INDEX
+fn rows(p: &Value) -> impl Iterator<Item = [&str; 9]> {
+    p["kernel_index"]
+        .as_str()
+        .unwrap_or("")
         .lines()
         .skip(1)
         .filter_map(|line| line.split('|').collect::<Vec<_>>().try_into().ok())
 }
 
-fn select(p: &Value, digest: &str, version: &str) -> Result<&'static str> {
-    if !approved(p) {
-        return Err("Unknown kernel EDL package".into());
+// The ZIP is checked against GitHub before extraction. Independently verify that
+// the staged programs write only the signed images to the two expected ranges.
+pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
+    let mut checked = HashSet::new();
+    let mut names = std::collections::HashMap::new();
+    for base in BASES {
+        let target = rows(p)
+            .find(|r| r[0] == base && p["variant"] == r[1] && r[7] != "-")
+            .ok_or("Missing signed target")?;
+        let mut expected = include_str!("kernel_program.xml").replace("\r\n", "\n");
+        for (label, n, digest) in [
+            ("boot_a", 100663296, target[5]),
+            ("vbmeta_a", 65536, target[6]),
+        ] {
+            let filename = names
+                .entry((label, digest))
+                .or_insert_with(|| format!("{label}_{base}.img"));
+            expected = expected.replace(&format!("{{{label}}}"), filename);
+            if checked.insert((label, digest)) {
+                let mut f = File::open(image.join(filename))?;
+                if f.metadata()?.len() != n || hash(&mut f, n)? != digest {
+                    return Err("Kernel image does not match signed index".into());
+                }
+            }
+        }
+        if fs::read(image.join(format!("rawprogram_kernel_{base}.xml")))? != expected.as_bytes() {
+            return Err("Unexpected kernel partition layout".into());
+        }
     }
-    let from = rows()
+    Ok(())
+}
+
+fn select(p: &Value, digest: &str, version: &str) -> Result<&'static str> {
+    let from = rows(p)
         .find(|r| r[4] == digest && r[3] == version)
         .ok_or("Unrecognized One UI boot chain or kernel version")?;
-    let to = rows()
+    let to = rows(p)
         .find(|r| r[0] == from[0] && p["variant"] == r[1] && r[7] != "-" && r[8] != "0")
         .ok_or("No matching kernel for this base")?;
     if to[4] == from[4] {
@@ -78,6 +146,7 @@ pub fn preflight(id: &str, p: &Value) -> Result<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const MANIFEST: &str = include_str!("../kernel-edl/tb371fc-flash-v1.json");
     fn packages() -> Vec<Value> {
         releases::parse(&serde_json::from_str(MANIFEST).unwrap()).unwrap()
     }
@@ -88,7 +157,7 @@ mod tests {
         assert_eq!(candidates.len(), 4);
         let mut ok = 0;
         let mut installed = 0;
-        for from in rows() {
+        for from in rows(&candidates[0]) {
             for p in &candidates {
                 let result = select(p, from[4], from[3]);
                 if from[1] == p["variant"] && from[7] != "-" {
@@ -108,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn changed_kernel_metadata_is_rejected() {
+    fn github_controls_the_list_but_not_the_image_trust_key() {
         let entries = packages();
         for p in &entries {
             assert_eq!(
@@ -116,16 +185,24 @@ mod tests {
                 p["variant"] == "stock" || p["variant"] == "ksu"
             );
         }
-        for key in ["variant", "title", "file", "size", "root", "parts"] {
-            let mut row = entries[0].clone();
-            row[key] = entries[1][key].clone();
-            let doc = serde_json::json!({"schema":1, "device":"TB371FC", "packages":[row]});
-            assert!(releases::parse(&doc).is_err(), "{key}");
-        }
+        let mut doc: Value = serde_json::from_str(MANIFEST).unwrap();
+        doc["packages"].as_array_mut().unwrap().truncate(1);
+        doc["packages"][0]["titles"]["ko"] = "새 커널 이름".into();
+        doc["packages"][0]["file"] = "new-name.zip".into();
+        let live = releases::parse(&doc).unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(releases::label(&live[0], 0), "새 커널 이름");
+        assert_eq!(live[0]["file"], "new-name.zip");
+        doc["packages"][0]["variant"] = "unlisted".into();
+        assert!(releases::parse(&doc).is_err());
+        doc["packages"][0]["variant"] = entries[0]["variant"].clone();
+        doc["kernel_index"] = "forged".into();
+        assert!(releases::parse(&doc).is_err());
     }
 
     #[test]
     fn kernel_requires_a_verified_boot_on_slot_a() {
+        let entries = packages();
         let props = [
             ("ro.product.vendor.device", "TB371FC"),
             ("ro.product.board", "spinel"),
@@ -135,7 +212,10 @@ mod tests {
             ("ro.boot.veritymode", "enforcing"),
             ("sys.boot_completed", "1"),
             ("sys.powerctl", ""),
-            ("ro.boot.vbmeta.digest", rows().next().unwrap()[4]),
+            (
+                "ro.boot.vbmeta.digest",
+                rows(&entries[0]).next().unwrap()[4],
+            ),
         ];
         let run = |bad: &str| {
             check_boot(|key| {
@@ -161,7 +241,8 @@ mod tests {
             let part = format!("{}.001", p["file"].as_str().unwrap());
             fs::copy(folder.join(&part), tmp.path().join(&part)).unwrap();
             let (_stage, root) = prepare(&p, tmp.path(), &tx, &Default::default()).unwrap();
-            for r in rows().filter(|r| r[1] == p["variant"] && r[7] != "-") {
+            verify_images(&p, &root.join("image")).unwrap();
+            for r in rows(&p).filter(|r| r[1] == p["variant"] && r[7] != "-") {
                 let img = root.join("image");
                 let xml = fs::read_to_string(img.join(format!("rawprogram_kernel_{}.xml", r[0])))
                     .unwrap();
@@ -177,6 +258,8 @@ mod tests {
                     assert_eq!(hash(&mut f, n).unwrap(), sum);
                 }
             }
+            fs::write(root.join("image/rawprogram_kernel_r5.xml"), b"<data/>").unwrap();
+            assert!(verify_images(&p, &root.join("image")).is_err());
         }
     }
 }

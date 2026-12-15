@@ -26,7 +26,7 @@ Windows ZIP 的 `TB371FC-Flash` 文件夹包含可执行文件、[使用指南](
 
 ## 可选检查
 
-默认运行的 `cargo test --locked` 包含 61 项检查。其余 6 项检查仅在准备好所需环境后单独运行。请将以下示例中的文件夹替换为实际存放所需文件的路径。
+默认运行的 `cargo test --locked` 包含 64 项检查。其余 6 项检查仅在准备好所需环境后单独运行。请将以下示例中的文件夹替换为实际存放所需文件的路径。
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'

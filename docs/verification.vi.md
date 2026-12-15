@@ -26,7 +26,7 @@ Các tệp trên là thành phần bên ngoài, tách riêng khỏi những tệ
 
 ## Kiểm thử tùy chọn
 
-Lệnh mặc định `cargo test --locked` chạy 61 bài kiểm thử. Chỉ chạy riêng từng bài trong số 6 bài kiểm thử bổ sung khi đã chuẩn bị môi trường cần thiết. Hãy thay các đường dẫn thư mục trong ví dụ dưới đây bằng đường dẫn đến dữ liệu thực tế.
+Lệnh mặc định `cargo test --locked` chạy 64 bài kiểm thử. Chỉ chạy riêng từng bài trong số 6 bài kiểm thử bổ sung khi đã chuẩn bị môi trường cần thiết. Hãy thay các đường dẫn thư mục trong ví dụ dưới đây bằng đường dẫn đến dữ liệu thực tế.
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'

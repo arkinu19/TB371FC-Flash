@@ -67,7 +67,6 @@ fn item(p: &Value) -> Option<()> {
         || !p["file"].as_str()?.ends_with(".zip")
         || !title(p["title"].as_str()?)
         || !valid_kind(kind(p))
-        || (kind(p) == "kernel_edl" && !kernel_edl::approved(p))
     {
         return None;
     }
@@ -105,7 +104,16 @@ pub fn parse(data: &Value) -> Result<Vec<Value>> {
             return Err("Invalid or duplicate TB371FC package".into());
         }
     }
-    Ok(items.clone())
+    let mut parsed = items.clone();
+    if parsed.iter().any(|p| kind(p) == "kernel_edl") {
+        kernel_edl::attach_index(
+            &mut parsed,
+            data["kernel_index"]
+                .as_str()
+                .ok_or("Missing signed kernel index")?,
+        )?;
+    }
+    Ok(parsed)
 }
 
 pub fn label(p: &Value, lang: usize) -> &str {
