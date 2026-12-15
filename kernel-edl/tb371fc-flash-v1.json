@@ -32,15 +32,15 @@
       ],
       "kind": "kernel_edl",
       "model": "TB371FC",
-      "title": "Kernel patch · OneUI9-Optimized #18",
+      "title": "R10 Kernel patch · OneUI9-Optimized #18",
       "titles": {
-        "ko": "커널 패치 · OneUI9-Optimized #18",
-        "en": "Kernel patch · OneUI9-Optimized #18",
-        "ja": "カーネルパッチ · OneUI9-Optimized #18",
-        "zh-CN": "内核补丁 · OneUI9-Optimized #18",
-        "zh-TW": "核心修補程式 · OneUI9-Optimized #18",
-        "vi": "Bản vá nhân · OneUI9-Optimized #18",
-        "ru": "Патч ядра · OneUI9-Optimized #18"
+        "ko": "R10 커널 패치 · OneUI9-Optimized #18",
+        "en": "R10 Kernel patch · OneUI9-Optimized #18",
+        "ja": "R10 カーネルパッチ · OneUI9-Optimized #18",
+        "zh-CN": "R10 内核补丁 · OneUI9-Optimized #18",
+        "zh-TW": "R10 核心修補程式 · OneUI9-Optimized #18",
+        "vi": "R10 Bản vá nhân · OneUI9-Optimized #18",
+        "ru": "R10 Патч ядра · OneUI9-Optimized #18"
       },
       "variant": "nonroot"
     },
@@ -74,15 +74,15 @@
       ],
       "kind": "kernel_edl",
       "model": "TB371FC",
-      "title": "Kernel patch · OneUI9-KSU-Optimized #17",
+      "title": "R10 Kernel patch · OneUI9-KSU-Optimized #17",
       "titles": {
-        "ko": "커널 패치 · OneUI9-KSU-Optimized #17",
-        "en": "Kernel patch · OneUI9-KSU-Optimized #17",
-        "ja": "カーネルパッチ · OneUI9-KSU-Optimized #17",
-        "zh-CN": "内核补丁 · OneUI9-KSU-Optimized #17",
-        "zh-TW": "核心修補程式 · OneUI9-KSU-Optimized #17",
-        "vi": "Bản vá nhân · OneUI9-KSU-Optimized #17",
-        "ru": "Патч ядра · OneUI9-KSU-Optimized #17"
+        "ko": "R10 커널 패치 · OneUI9-KSU-Optimized #17",
+        "en": "R10 Kernel patch · OneUI9-KSU-Optimized #17",
+        "ja": "R10 カーネルパッチ · OneUI9-KSU-Optimized #17",
+        "zh-CN": "R10 内核补丁 · OneUI9-KSU-Optimized #17",
+        "zh-TW": "R10 核心修補程式 · OneUI9-KSU-Optimized #17",
+        "vi": "R10 Bản vá nhân · OneUI9-KSU-Optimized #17",
+        "ru": "R10 Патч ядра · OneUI9-KSU-Optimized #17"
       },
       "variant": "ksunext"
     }

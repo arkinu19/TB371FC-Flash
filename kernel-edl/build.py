@@ -108,7 +108,7 @@ def build(source, out):
                 put(edl, prefix + f"rawprogram_kernel_{base}.xml", xml(names))
             check(sorted(z.namelist()) == sorted(seen), "Unexpected/missing image")
         check(part.stat().st_size < 1 << 30, "Unexpected multi-part archive")
-        prefix_title = "R9.3 " if family in ("stock", "ksu") else ""
+        prefix_title = "R9.3 " if family in ("stock", "ksu") else "R10 "
         labels = {"ko": "커널 패치", "en": "Kernel patch", "ja": "カーネルパッチ",
                   "zh-CN": "内核补丁", "zh-TW": "核心修補程式", "vi": "Bản vá nhân", "ru": "Патч ядра"}
         titles = {lang: f"{prefix_title}{word} · OneUI9-{label} #{build_no}" for lang, word in labels.items()}

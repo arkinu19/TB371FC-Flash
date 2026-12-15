@@ -6,8 +6,8 @@
 | --- | --- |
 | R9.3 커널 패치 · OneUI9-Original #1 | TB371FC-stock.kota |
 | R9.3 커널 패치 · OneUI9-KSU-Original #13 | TB371FC-ksu.kota |
-| 커널 패치 · OneUI9-Optimized #18 | TB371FC-nonroot.kota |
-| 커널 패치 · OneUI9-KSU-Optimized #17 | TB371FC-ksunext.kota |
+| R10 커널 패치 · OneUI9-Optimized #18 | TB371FC-nonroot.kota |
+| R10 커널 패치 · OneUI9-KSU-Optimized #17 | TB371FC-ksunext.kota |
 
 중요한 데이터를 백업하고 진행 중인 OTA 작업을 마치세요. Android 부팅 후 USB 디버깅을 승인한 TB371FC 한 대만 연결합니다. Flash 탭에서 **GitHub Releases**를 선택하고 커널 이름을 확인한 뒤 다운로드와 검증을 진행하세요. EDL 전송은 별도 확인이 필요합니다. 전송 중 연결을 유지하세요. 실기기 EDL 전송 및 부팅은 이 버전의 PC 시험 범위에 포함되지 않았습니다.
 

@@ -8,7 +8,7 @@ Lenovo **TB371FC** 専用の Windows x64 向けファームウェア書き込み
 
 > **インストール前にデータをバックアップしてください。** フルインストール、純正ファームウェアへの復元、ブートローダーのロック状態の変更によって、データが消去されることがあります。手動の 9008 モードでは機種を自動判別できません。他の Android 端末を取り外し、対象が TB371FC であることを目視で確認してください。
 
-[カーネル EDL パッチ 4 種](../kernel-edl/README.md)のうち、R9.3 用は **Original #1** と **KSU-Original #13** です。Android で USB デバッグを許可してください。起動情報が一致するスロット A のみ対応します。
+[カーネル EDL パッチ 4 種](../kernel-edl/README.md)のうち、R9.3 用は **Original #1** と **KSU-Original #13** です。Android で USB デバッグを許可してください。起動情報が一致するスロット A のみ対応します。 **R10 · Optimized #18 / KSU-Optimized #17**
 
 ![Flash タブのプレビュー](flash.ja.png)
 
