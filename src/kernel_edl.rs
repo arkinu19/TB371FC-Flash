@@ -257,6 +257,10 @@ mod tests {
             fs::copy(folder.join(&part), tmp.path().join(&part)).unwrap();
             let (_stage, root) = prepare(&p, tmp.path(), &tx, &Default::default()).unwrap();
             verify_images(&p, &root.join("image")).unwrap();
+            assert!(prepared::valid(&p, &root));
+            let mut changed = p.clone();
+            changed["kernel_index"] = "different routing table".into();
+            assert!(!prepared::valid(&changed, &root));
             for r in rows(&p).filter(|r| r[1] == p["variant"] && r[7] != "-") {
                 let img = root.join("image");
                 let xml = fs::read_to_string(img.join(format!("rawprogram_kernel_{}.xml", r[0])))

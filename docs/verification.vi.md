@@ -1,12 +1,12 @@
 [한국어](verification.md) · [English](verification.en.md) · [日本語](verification.ja.md) · [简体中文](verification.zh-CN.md) · [繁體中文](verification.zh-TW.md) · **[Tiếng Việt](verification.vi.md)** · [Русский](verification.ru.md)
 
-# Cách xác minh v1.1.0
+# Cách xác minh v1.2.0
 
 [← Quay lại README tiếng Việt](README.vi.md)
 
 ## Tệp phân phối
 
-Tải gói ZIP cho Windows và tệp `SHA256SUMS.txt` từ [bản phát hành v1.1.0](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.1.0), rồi chạy các lệnh sau trong thư mục tải xuống. Kiểm tra xem giá trị SHA-256 in ra có khớp với mã băm của gói ZIP cho Windows trong danh sách hay không.
+Tải gói ZIP cho Windows và tệp `SHA256SUMS.txt` từ [bản phát hành v1.2.0](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.2.0), rồi chạy các lệnh sau trong thư mục tải xuống. Kiểm tra xem giá trị SHA-256 in ra có khớp với mã băm của gói ZIP cho Windows trong danh sách hay không.
 
 ```powershell
 Get-FileHash .\TB371FC-Flash-Windows-x64.zip -Algorithm SHA256
@@ -26,11 +26,12 @@ Các tệp trên là thành phần bên ngoài, tách riêng khỏi những tệ
 
 ## Kiểm thử tùy chọn
 
-Lệnh mặc định `cargo test --locked` chạy 64 bài kiểm thử. Chỉ chạy riêng từng bài trong số 6 bài kiểm thử bổ sung khi đã chuẩn bị môi trường cần thiết. Hãy thay các đường dẫn thư mục trong ví dụ dưới đây bằng đường dẫn đến dữ liệu thực tế.
+Lệnh mặc định `cargo test --locked` chạy 65 bài kiểm thử. Chỉ chạy riêng từng bài trong số 7 bài kiểm thử bổ sung khi đã chuẩn bị môi trường cần thiết. Hãy thay các đường dẫn thư mục trong ví dụ dưới đây bằng đường dẫn đến dữ liệu thực tế.
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'
 cargo test --locked check_xml_and_payloads -- --ignored
+cargo test --locked prepare_r5_offline -- --ignored
 
 $env:TB371FC_KERNEL_PARTS = 'D:\KernelEDL2'
 cargo test --locked prepare_four_kernel_archives -- --ignored

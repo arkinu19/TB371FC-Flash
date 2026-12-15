@@ -366,16 +366,9 @@ const SLOW: &str = "Windows에서 9008 포트를 준비 중입니다. USB 연결
 
 // During hotplug even a normal re-enumeration can momentarily report a missing
 // driver or a vanished devnode. Retry only until the original deadline.
-fn poll(
-    state: Result<Probe>,
-    expected: Option<&Location>,
-    elapsed: Duration,
-) -> Result<Option<Target>> {
+fn poll(state: Result<Probe>, elapsed: Duration) -> Result<Option<Target>> {
     match state {
         Ok(Probe::Multiple) => Err(MULTIPLE.into()),
-        Ok(Probe::Connected(t)) if expected.is_some_and(|loc| loc != &t.location) => {
-            Err(CHANGED.into())
-        }
         Ok(Probe::Connected(t)) if elapsed <= LIMIT => Ok(Some(t)),
         _ if elapsed < LIMIT => Ok(None),
         Ok(Probe::Pending(d)) => Err(d.message().into()),
@@ -384,7 +377,7 @@ fn poll(
     }
 }
 
-pub fn wait(expected: Option<&Location>, tx: &Tx) -> Result<Target> {
+pub fn wait(tx: &Tx) -> Result<Target> {
     let start = Instant::now();
     let mut warned = false;
     loop {
@@ -397,7 +390,7 @@ pub fn wait(expected: Option<&Location>, tx: &Tx) -> Result<Target> {
             note(tx, 0., SLOW);
             warned = true;
         }
-        if let Some(target) = poll(state, expected, elapsed)? {
+        if let Some(target) = poll(state, elapsed)? {
             return Ok(target);
         }
         thread::sleep(Duration::from_millis(400).min(LIMIT.saturating_sub(start.elapsed())));
@@ -488,45 +481,45 @@ mod tests {
 
     #[test]
     fn delayed_driver_and_transient_pnp_share_one_deadline() {
-        let location = usb_location::fixture(1);
         for (t, s) in [
             (0, Ok(Probe::Empty)),
             (6, Ok(Probe::Pending(Driver::Missing))),
             (30, Err(QUERY.into())),
             (60, Ok(Probe::Pending(Driver::Problem))),
         ] {
-            assert!(poll(s, Some(&location), Duration::from_secs(t))
-                .unwrap()
-                .is_none());
+            assert!(poll(s, Duration::from_secs(t)).unwrap().is_none());
         }
-        assert!(poll(
-            Ok(Probe::Connected(target(1))),
-            Some(&location),
-            Duration::from_secs(89)
-        )
-        .unwrap()
-        .is_some());
+        assert!(
+            poll(Ok(Probe::Connected(target(1))), Duration::from_secs(89))
+                .unwrap()
+                .is_some()
+        );
         for state in [
             Ok(Probe::Empty),
             Ok(Probe::Pending(Driver::Missing)),
             Err(QUERY.into()),
         ] {
-            assert!(poll(state, None, LIMIT).is_err());
+            assert!(poll(state, LIMIT).is_err());
         }
         assert!(poll(
             Ok(Probe::Connected(target(1))),
-            None,
             LIMIT + Duration::from_millis(1)
         )
         .is_err());
     }
 
     #[test]
-    fn refuse_wrong_port_multiple_and_replacement_before_write() {
-        let original = target(1);
-        for state in [Probe::Connected(target(2)), Probe::Multiple] {
-            assert!(poll(Ok(state), Some(&original.location), Duration::ZERO).is_err());
+    fn capture_single_edl_target_at_any_usb_location() {
+        for connected in [target(1), target(2)] {
+            let captured = poll(Ok(Probe::Connected(connected.clone())), Duration::ZERO).unwrap();
+            assert!(captured == Some(connected));
         }
+        assert!(poll(Ok(Probe::Multiple), Duration::ZERO).is_err());
+    }
+
+    #[test]
+    fn refuse_replacement_before_write() {
+        let original = target(1);
         assert!(verify_snapshot(&original, Probe::Connected(target(1))).is_ok());
         for changed in [
             Target {

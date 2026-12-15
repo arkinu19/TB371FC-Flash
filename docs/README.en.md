@@ -25,12 +25,12 @@ The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** a
 | Stage | What the app does |
 | --- | --- |
 | ADB, Fastboot, 9008 | Checks the connection about once a second. Polling pauses while the bootloader lock state changes. |
-| ADB to EDL | Compares USB locations and stops if it detects multiple devices or a different port. |
+| ADB to EDL | Allows a different USB location after switching. Requires a single 9008 device and rechecks it before transfer. |
 | 9008 connection | Waits up to 90 seconds and retries temporary Windows device detection failures. |
 | Sahara loader transfer | Stops before writing partitions if the transfer exceeds 60 seconds. |
 | Partition writing | Warns after 60 seconds without progress, then every 30 seconds. The app does not force the write to stop. |
 
-The app cannot tell if you swap devices on the same USB port. Restoring the stock kernel requires ADB authorization and verification of boot information. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
+If another 9008 device appears first during the switch, the app may select it. Keep only the target tablet connected throughout. Restoring the stock kernel requires ADB authorization and verification of boot information. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
 
 ## Firmware and source code
 
@@ -38,7 +38,7 @@ This repository hosts the flasher source and Windows releases. At startup and ev
 
 ### Build on Windows
 
-Use Windows x64 with the Rust MSVC toolchain, MSVC C++ Build Tools, and the Windows SDK. We tested v1.1.0 with Rust 1.100.1.
+Use Windows x64 with the Rust MSVC toolchain, MSVC C++ Build Tools, and the Windows SDK. We tested v1.2.0 with Rust 1.100.1.
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

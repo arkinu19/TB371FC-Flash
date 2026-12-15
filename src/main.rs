@@ -6,6 +6,7 @@ mod kernel_edl;
 mod kernel_signature;
 mod manual_port;
 mod monitor;
+mod prepared;
 mod sn;
 mod transfer_watch;
 mod usb_location;
@@ -285,15 +286,19 @@ fn prepare(
     dir: &Path,
     tx: &Tx,
     dl: &download::Job,
-) -> Result<(tempfile::TempDir, PathBuf)> {
+) -> Result<(Option<tempfile::TempDir>, PathBuf)> {
     let program = xml(kind(p));
     if program.is_empty() {
         return Err("Unknown flashing profile".into());
     }
+    if let Some(root) = prepared::find(p, dir) {
+        note(tx, 0., "검증된 압축 해제 파일 재사용");
+        return Ok((None, root));
+    }
     let path = obtain(p, dir, tx, dl)?;
     let mut z = zip::ZipArchive::new(verify(p, &path, tx)?)?;
     let stage = tempfile::Builder::new()
-        .prefix("tb371fc-")
+        .prefix(&format!("prepared-{}-", p["file"].as_str().unwrap()))
         .tempdir_in(dir)?;
     let dest = stage.path();
     let root = dest.join(p["root"].as_str().unwrap());
@@ -335,7 +340,20 @@ fn prepare(
             return Err(format!("{name} 누락").into());
         }
     }
-    Ok((stage, root))
+    if kind(p) == "kernel_edl" {
+        kernel_edl::verify_images(p, &root.join("image"))?;
+    }
+    if prepared::save(p, dest).is_ok() {
+        let _ = stage.keep();
+        Ok((None, root))
+    } else {
+        note(
+            tx,
+            0.,
+            "압축 해제 파일 저장 실패 · 이번 작업에서만 사용합니다.",
+        );
+        Ok((Some(stage), root))
+    }
 }
 fn edl_prompt(authorized: bool) -> &'static str {
     if authorized {
@@ -352,13 +370,13 @@ fn flash(
     prompts: &Sender<manual_port::Prompt>,
 ) -> Result<String> {
     let session = flash_session::Plan::capture(flash_session::requires_adb(kind(p)))?;
-    let (_stage, root) = prepare(p, dir, tx, dl)?;
-    if kind(p) == "kernel_edl" {
-        kernel_edl::verify_images(p, &root.join("image"))?;
-    }
-    installed_tools(&root)?;
+    let (temporary, firmware) = prepare(p, dir, tx, dl)?;
+    let img = firmware.join("image");
+    // Keep executables and tool output out of the reusable firmware tree.
+    let run_dir = tempfile::tempdir_in(dir)?;
+    let root = run_dir.path();
+    installed_tools(root)?;
     let k = kind(p);
-    let img = root.join("image");
     let tools = root.join("tools");
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
     let (target, program) = session.connect(p, tx)?;
@@ -371,13 +389,13 @@ fn flash(
     note(tx, 0.05, "9008 연결됨 · Firehose 로더 전송 중");
     transfer_watch::sahara(
         cmd(tools.join("QSaharaServer.exe"))
-            .current_dir(&root)
+            .current_dir(root)
             .args(["-p", &port, "-s", &format!("13:{}", loader.display())]),
         tx,
     )?;
     thread::sleep(Duration::from_secs(2));
     let mut fh = cmd(tools.join("fh_loader.exe"));
-    fh.current_dir(&root)
+    fh.current_dir(root)
         .args([
             format!("--port={port}"),
             format!("--search_path={}", img.display()),
@@ -391,6 +409,9 @@ fn flash(
         ]);
     if k == "oneui_r5_full" {
         fh.arg("--setactivepartition=1");
+    }
+    if temporary.is_none() && !prepared::valid(p, &firmware) {
+        return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
     }
     flash_session::before_transfer(&target)?;
     note(tx, 0.1, "파티션 쓰기 중 · USB 연결을 유지하세요.");
@@ -1316,6 +1337,45 @@ mod tests {
         assert!(!ready.join("image/prog_firehose_ddr.elf").exists());
         assert!(!ready.join("image/local.exe").exists());
         assert!(!ready.join("tools").exists());
+        let (tx, rx) = mpsc::channel();
+        let (_, again) = prepare(&item, dir.path(), &tx, &Default::default()).unwrap();
+        assert_eq!(ready, again);
+        assert_eq!(
+            rx.try_iter().map(|(_, s)| s).collect::<Vec<_>>(),
+            ["검증된 압축 해제 파일 재사용"]
+        );
+        let mut changed = item.clone();
+        changed["parts"][0] = Value::from("a".repeat(64));
+        assert!(prepared::find(&changed, dir.path()).is_none());
+        fs::write(ready.join("image/boot.img"), b"altered boot").unwrap();
+        assert!(prepared::find(&item, dir.path()).is_none());
+        let (_, repaired) = prepare(&item, dir.path(), &tx, &Default::default()).unwrap();
+        assert_eq!(
+            fs::read(repaired.join("image/boot.img")).unwrap(),
+            b"fixture boot"
+        );
+        fs::remove_file(repaired.join("image/rawprogram_ksu.xml")).unwrap();
+        assert!(prepared::find(&item, dir.path()).is_none());
+    }
+    #[test]
+    #[ignore = "local R5 ZIP, prepares files only"]
+    fn prepare_r5_offline() {
+        let dir = PathBuf::from(std::env::var_os("TB371FC_QA_FIRMWARE").unwrap());
+        let p = catalog()
+            .into_iter()
+            .find(|p| kind(p) == "oneui_r5_full")
+            .unwrap();
+        assert!(dir.join(p["file"].as_str().unwrap()).is_file());
+        let (tx, _) = mpsc::channel();
+        let (_, root) = prepare(&p, &dir, &tx, &Default::default()).unwrap();
+        assert_eq!(prepared::find(&p, &dir).unwrap(), root);
+        let (tx, rx) = mpsc::channel();
+        let (_, again) = prepare(&p, &dir, &tx, &Default::default()).unwrap();
+        assert_eq!(again, root);
+        assert_eq!(
+            rx.try_iter().map(|(_, s)| s).collect::<Vec<_>>(),
+            ["검증된 압축 해제 파일 재사용"]
+        );
     }
     #[test]
     #[ignore = "requires the firmware ZIPs named in src/catalog_test_fixture.json"]

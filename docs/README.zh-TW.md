@@ -25,7 +25,7 @@
 | 階段 | 行為 |
 | --- | --- |
 | ADB、Fastboot、9008 | 約每 1 秒查詢一次狀態。變更鎖定狀態時會暫停自動查詢 |
-| 從 ADB 切換至 EDL | 比對 USB 位置。如果發現多部裝置或連接埠不符，就會中止 |
+| 從 ADB 切換至 EDL | 允許切換後 USB 位置變更。僅接受一部 9008 裝置，並在傳輸前再次確認。 |
 | 9008 連線 | 最多等待 90 秒。Windows 暫時無法辨識裝置時會重新檢查 |
 | 傳輸 Sahara 載入程式 | 超過 60 秒時，會在寫入分割區前中止 |
 | 寫入分割區 | 進度連續 60 秒沒有提升時發出警告，之後每 30 秒提示一次。應用程式不會自動強制終止寫入 |
@@ -38,7 +38,7 @@
 
 ### 在 Windows 上建置
 
-需要 Windows x64、Rust MSVC 工具鏈、MSVC C++ 建置工具和 Windows SDK。v1.1.0 使用 Rust 1.100.1 在 Windows 上完成驗證。
+需要 Windows x64、Rust MSVC 工具鏈、MSVC C++ 建置工具和 Windows SDK。v1.2.0 使用 Rust 1.100.1 在 Windows 上完成驗證。
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

@@ -107,7 +107,7 @@ impl Plan {
         self.unchanged(&Self::capture(adb_only)?)?;
         let mut program = xml(k);
         let target = match &self {
-            Self::Automatic(id, location) => {
+            Self::Automatic(id, _) => {
                 if k == "kernel_edl" {
                     program = kernel_edl::preflight(id, p)?.to_owned();
                 } else if k == "stock_kernel" {
@@ -124,12 +124,12 @@ impl Plan {
                 self.unchanged(&Self::capture(adb_only)?)?;
                 note(tx, 0., edl_prompt(true));
                 adb(&["-s", id, "reboot", "edl"])?;
-                edl::wait(Some(location), tx)?
+                edl::wait(tx)?
             }
             Self::Attached(t) => t.clone(),
-            Self::Manual(location) => {
+            Self::Manual(_) => {
                 note(tx, 0., edl_prompt(false));
-                edl::wait(location.as_ref(), tx)?
+                edl::wait(tx)?
             }
         };
         Ok((target, program))

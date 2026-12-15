@@ -25,7 +25,7 @@
 | 阶段 | 行为 |
 | --- | --- |
 | ADB、Fastboot、9008 | 大约每 1 秒查询一次状态。更改锁定状态时暂停自动查询 |
-| 从 ADB 切换到 EDL | 核对 USB 位置。如果发现多台设备或端口不匹配，则中止 |
+| 从 ADB 切换到 EDL | 允许切换后 USB 位置改变。只接受一台 9008 设备，并在传输前再次确认。 |
 | 9008 连接 | 最长等待 90 秒。Windows 暂时无法识别设备时会重新检查 |
 | 传输 Sahara 加载程序 | 超过 60 秒则中止，尚未开始写入分区 |
 | 写入分区 | 进度连续 60 秒未增加时发出警告，之后每 30 秒提醒一次。应用不会自动强制终止写入 |
@@ -38,7 +38,7 @@
 
 ### 在 Windows 上构建
 
-需要 Windows x64、Rust MSVC 工具链、MSVC C++ 生成工具和 Windows SDK。v1.1.0 使用 Rust 1.100.1 在 Windows 上完成了验证。
+需要 Windows x64、Rust MSVC 工具链、MSVC C++ 生成工具和 Windows SDK。v1.2.0 使用 Rust 1.100.1 在 Windows 上完成了验证。
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

@@ -1,12 +1,12 @@
 [한국어](verification.md) · [English](verification.en.md) · [日本語](verification.ja.md) · [简体中文](verification.zh-CN.md) · [繁體中文](verification.zh-TW.md) · [Tiếng Việt](verification.vi.md) · **[Русский](verification.ru.md)**
 
-# Проверка v1.1.0
+# Проверка v1.2.0
 
 [← Вернуться к README на русском](README.ru.md)
 
 ## Файлы релиза
 
-Скачайте ZIP для Windows и `SHA256SUMS.txt` со [страницы релиза v1.1.0](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.1.0) и выполните следующие команды в папке загрузок. Убедитесь, что полученная сумма SHA-256 совпадает с указанной в списке для ZIP-файла Windows.
+Скачайте ZIP для Windows и `SHA256SUMS.txt` со [страницы релиза v1.2.0](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.2.0) и выполните следующие команды в папке загрузок. Убедитесь, что полученная сумма SHA-256 совпадает с указанной в списке для ZIP-файла Windows.
 
 ```powershell
 Get-FileHash .\TB371FC-Flash-Windows-x64.zip -Algorithm SHA256
@@ -26,11 +26,12 @@ Get-Content .\SHA256SUMS.txt
 
 ## Дополнительные проверки
 
-Команда `cargo test --locked` запускает 64 основные проверки. Ещё шесть проверок запускайте по отдельности при наличии необходимого окружения. Вместо папок из примера укажите пути к своим данным.
+Команда `cargo test --locked` запускает 65 основные проверки. Ещё семь проверок запускайте по отдельности при наличии необходимого окружения. Вместо папок из примера укажите пути к своим данным.
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'
 cargo test --locked check_xml_and_payloads -- --ignored
+cargo test --locked prepare_r5_offline -- --ignored
 
 $env:TB371FC_KERNEL_PARTS = 'D:\KernelEDL2'
 cargo test --locked prepare_four_kernel_archives -- --ignored

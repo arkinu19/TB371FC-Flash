@@ -25,7 +25,7 @@ Trong [4 bản vá EDL cho nhân](../kernel-edl/README.md), **Original #1** và 
 | Giai đoạn | Hoạt động |
 | --- | --- |
 | ADB, Fastboot, 9008 | Kiểm tra trạng thái khoảng mỗi giây. Tạm dừng kiểm tra tự động trong khi thay đổi trạng thái khóa. |
-| Chuyển từ ADB sang EDL | Đối chiếu vị trí kết nối USB và dừng nếu phát hiện nhiều thiết bị hoặc cổng không khớp. |
+| Chuyển từ ADB sang EDL | Cho phép vị trí USB thay đổi khi chuyển chế độ. Chỉ chấp nhận một thiết bị 9008 và kiểm tra lại trước khi truyền. |
 | Kết nối 9008 | Chờ tối đa 90 giây. Kiểm tra lại nếu Windows gặp lỗi nhận dạng thiết bị tạm thời. |
 | Truyền trình nạp Sahara | Nếu quá 60 giây, dừng trước khi ghi vào phân vùng. |
 | Ghi phân vùng | Cảnh báo nếu tiến độ không tăng trong 60 giây, sau đó thông báo mỗi 30 giây. Ứng dụng không tự buộc dừng quá trình ghi. |
@@ -38,7 +38,7 @@ Kho này lưu mã nguồn của công cụ nạp firmware và các bản phát h
 
 ### Biên dịch trên Windows
 
-Cần có Windows x64, bộ công cụ Rust MSVC, công cụ biên dịch MSVC C++ và Windows SDK. Phiên bản v1.1.0 đã được kiểm thử trên Windows bằng Rust 1.100.1.
+Cần có Windows x64, bộ công cụ Rust MSVC, công cụ biên dịch MSVC C++ và Windows SDK. Phiên bản v1.2.0 đã được kiểm thử trên Windows bằng Rust 1.100.1.
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git
