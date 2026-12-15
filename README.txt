@@ -1,10 +1,13 @@
-TB371FC Flash v1.0.0 / Windows x64
+TB371FC Flash v1.1.0 / Windows x64
 https://github.com/arkinu19/TB371FC-Flash
 
 ZIP 전체를 같은 폴더에 푼 뒤 실행하세요. tools와 driver 폴더를 옮기거나 삭제하지 마세요.
 
 Flash 탭의 GitHub 펌웨어 목록을 앱 실행 시와 90초마다 갱신합니다. 수동 새로고침도 가능합니다.
 기존 ZIP은 목록을 온라인에서 확인한 뒤 로컬에서 검증해 설치할 수 있습니다.
+커널 EDL 4종은 Android에서 USB 디버깅을 승인하고 사용하세요. 수동 9008은 지원하지 않습니다.
+R9.3용은 OneUI9-Original #1과 OneUI9-KSU-Original #13입니다. 최적화판은 #18과 KSU #17입니다.
+현재 부팅 정보와 일치하는 A 슬롯의 boot_a, vbmeta_a만 교체합니다. OTA 작업을 마친 뒤 진행하세요.
 새 펌웨어는 GitHub 릴리스에 tb371fc-flash-v1.json 및 모든 ZIP 조각이 올라오면 추가됩니다.
 게시 방법은 https://github.com/arkinu19/TB371FC-OneUI9/tree/main/flasher 에서 확인하세요.
 
@@ -29,6 +32,8 @@ ADB 승인이 없으면 화면 안내에 따라 수동으로 연결하세요. �
 복구에는 데이터 삭제 위험이 있습니다. 장치에 쓰기 전 기존 ROM의 안내를 확인하세요.
 
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
+Kernel EDL requires Android with authorized USB debugging and a recognized, locked slot A boot chain.
+R9.3 uses Original #1 or KSU-Original #13. Finish pending updates first. Manual 9008 is disabled for these kernels.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
 Back up your data and disconnect all other Android devices. Keep the same USB port throughout.
 Install the 9008 driver before flashing. Manual mode cannot identify the model. Confirm the correct COM port within 30 seconds.

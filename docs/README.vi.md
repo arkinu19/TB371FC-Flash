@@ -8,6 +8,8 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 > **Hãy sao lưu dữ liệu trước khi cài đặt.** Cài đặt đầy đủ, khôi phục firmware gốc hoặc thay đổi trạng thái khóa của bộ nạp khởi động có thể xóa dữ liệu. Ở chế độ 9008 thủ công, ứng dụng không thể tự nhận dạng mẫu thiết bị. Hãy ngắt kết nối các thiết bị Android khác và tự kiểm tra để chắc chắn rằng thiết bị cần nạp là TB371FC.
 
+Trong [4 bản vá EDL cho nhân](../kernel-edl/README.md), **Original #1** và **KSU-Original #13** dành cho R9.3. Hãy cấp quyền gỡ lỗi USB trên Android. Chỉ hỗ trợ khe A có thông tin khởi động khớp.
+
 ![Xem trước thẻ Flash](flash.vi.png)
 
 ## Bắt đầu
@@ -36,7 +38,7 @@ Kho này lưu mã nguồn của công cụ nạp firmware và các bản phát h
 
 ### Biên dịch trên Windows
 
-Cần có Windows x64, bộ công cụ Rust MSVC, công cụ biên dịch MSVC C++ và Windows SDK. Phiên bản v1.0.0 đã được kiểm thử trên Windows bằng Rust 1.100.1.
+Cần có Windows x64, bộ công cụ Rust MSVC, công cụ biên dịch MSVC C++ và Windows SDK. Phiên bản v1.1.0 đã được kiểm thử trên Windows bằng Rust 1.100.1.
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

@@ -7,6 +7,7 @@ fn warning(i: &str) -> &'static str {
         "oneui_r5_full" | "zui_full" | "oneui_full" => "전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.",
         "r7_update" => "One UI R5 또는 R6 EDL 설치 기기 전용입니다.",
         "stock_kernel" => "One UI 커널만 복원합니다. Android에서 USB 디버깅을 승인하세요. 수동 9008은 지원하지 않습니다.",
+        "kernel_edl" => "Android에서 USB 디버깅을 승인하세요. 부팅 정보가 일치하는 TB371FC의 A 슬롯에서만 boot_a와 vbmeta_a를 교체합니다. 수동 9008은 지원하지 않습니다.",
         "kernel_su" => "One UI R7 / R8 EDL 설치 기기 전용 KernelSU 커널 패치입니다. (데이터 유지)",
         _ => "원본 One UI R5 EDL 설치 기기 전용입니다. 다른 버전에는 적용하지 마세요.",
     }
@@ -488,6 +489,7 @@ impl App {
             self.clear_consent();
         }
         let action = source_action(item.source);
+        let manual_9008 = !flash_session::requires_adb(&item.profile);
         let (driver_reason, driver_tip, install_button) = match self.driver {
             Some(edl::Driver::Ready) => (None, None, None),
             Some(edl::Driver::Missing) => (
@@ -542,7 +544,7 @@ impl App {
         );
         if instructions.available_height() > if s.small { 45. } else { 55. } {
             let tip = if job.is_some() {
-                local(
+                Some(local(
                     lang,
                     [
                         "다운로드를 중단해도 다음에 같은 폴더에서 이어받을 수 있습니다.",
@@ -553,17 +555,21 @@ impl App {
                         "Có thể tải tiếp trong cùng thư mục sau khi dừng.",
                         "После остановки продолжите загрузку в ту же папку.",
                     ],
-                )
+                ))
             } else if let Some(tip) = driver_tip {
-                tip
+                Some(tip)
             } else if action.is_none() {
-                "해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요."
+                Some("해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요.")
             } else if item.profile == "stock_kernel" {
-                "부팅 정보가 일치하는 TB371FC의 A 슬롯만 지원합니다."
+                Some("부팅 정보가 일치하는 TB371FC의 A 슬롯만 지원합니다.")
+            } else if manual_9008 {
+                Some("USB 디버깅을 승인하거나, 압축 해제 후 안내에 따라 9008 모드로 연결하세요.")
             } else {
-                "USB 디버깅을 승인하거나, 압축 해제 후 안내에 따라 9008 모드로 연결하세요."
+                None
             };
-            instructions.label(RichText::new(tr(tip)).size(s.body - 1.).color(SOFT));
+            if let Some(tip) = tip {
+                instructions.label(RichText::new(tr(tip)).size(s.body - 1.).color(SOFT));
+            }
         }
         let mut amount = 0.;
         let status = if let Some(v) = job {
@@ -651,7 +657,7 @@ impl App {
                 if let Some(status) = &driver_status {
                     ui.colored_label(WARN, status);
                     ui.label(tr("드라이버가 준비되면 다시 동의하고 확인하세요."));
-                } else if item.profile != "stock_kernel" {
+                } else if manual_9008 {
                     ui.label(tr(
                         "USB 디버깅을 승인하거나, 압축 해제 후 안내에 따라 9008 모드로 연결하세요.",
                     ));

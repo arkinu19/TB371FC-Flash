@@ -8,6 +8,8 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 > **Back up your data before flashing.** A full installation, restoring stock firmware, or changing the bootloader lock state can erase your data. Manual 9008 mode cannot identify the model. Disconnect other Android devices and verify that the tablet is a TB371FC.
 
+The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** and **KSU-Original #13** for R9.3. Authorize USB debugging in Android. A verified, recognized slot A is required.
+
 ![Preview of the Flash tab](flash.en.png)
 
 ## Getting started
@@ -36,7 +38,7 @@ This repository hosts the flasher source and Windows releases. At startup and ev
 
 ### Build on Windows
 
-Use Windows x64 with the Rust MSVC toolchain, MSVC C++ Build Tools, and the Windows SDK. We tested v1.0.0 with Rust 1.100.1.
+Use Windows x64 with the Rust MSVC toolchain, MSVC C++ Build Tools, and the Windows SDK. We tested v1.1.0 with Rust 1.100.1.
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

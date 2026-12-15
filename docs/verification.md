@@ -1,12 +1,12 @@
 **[한국어](verification.md)** · [English](verification.en.md) · [日本語](verification.ja.md) · [简体中文](verification.zh-CN.md) · [繁體中文](verification.zh-TW.md) · [Tiếng Việt](verification.vi.md) · [Русский](verification.ru.md)
 
-# v1.0.0 검증 방법
+# v1.1.0 검증 방법
 
 [← 사용 안내로 돌아가기](../README.md)
 
 ## 배포 파일
 
-[v1.0.0 릴리스](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.0.0)에서 Windows ZIP과 `SHA256SUMS.txt`를 내려받고, 다운로드 폴더에서 다음 명령을 실행합니다. 출력된 SHA-256 값이 목록의 Windows ZIP 해시와 일치하는지 확인하세요.
+[v1.1.0 릴리스](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.1.0)에서 Windows ZIP과 `SHA256SUMS.txt`를 내려받고, 다운로드 폴더에서 다음 명령을 실행합니다. 출력된 SHA-256 값이 목록의 Windows ZIP 해시와 일치하는지 확인하세요.
 
 ```powershell
 Get-FileHash .\TB371FC-Flash-Windows-x64.zip -Algorithm SHA256
@@ -26,11 +26,14 @@ Windows ZIP의 `TB371FC-Flash` 폴더에는 실행 파일과 [사용 안내서](
 
 ## 선택 검사
 
-기본 `cargo test --locked`에는 58개 검사가 포함되어 있습니다. 추가 검사 5개는 필요한 환경이 준비된 경우에만 개별로 실행하세요. 아래 예시의 폴더는 실제 자료를 보관한 경로로 바꾸세요.
+기본 `cargo test --locked`에는 61개 검사가 포함되어 있습니다. 추가 검사 6개는 필요한 환경이 준비된 경우에만 개별로 실행하세요. 아래 예시의 폴더는 실제 자료를 보관한 경로로 바꾸세요.
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'
 cargo test --locked check_xml_and_payloads -- --ignored
+
+$env:TB371FC_KERNEL_PARTS = 'D:\KernelEDL2'
+cargo test --locked prepare_four_kernel_archives -- --ignored
 
 $env:TB371FC_QA_SUCCESS_LOGS = 'D:\SuccessfulTransfers'
 cargo test --locked replay_local_finished_logs_if_supplied -- --ignored

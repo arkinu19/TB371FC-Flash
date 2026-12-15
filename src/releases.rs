@@ -67,6 +67,7 @@ fn item(p: &Value) -> Option<()> {
         || !p["file"].as_str()?.ends_with(".zip")
         || !title(p["title"].as_str()?)
         || !valid_kind(kind(p))
+        || (kind(p) == "kernel_edl" && !kernel_edl::approved(p))
     {
         return None;
     }

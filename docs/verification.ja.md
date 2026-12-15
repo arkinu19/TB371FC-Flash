@@ -1,12 +1,12 @@
 [한국어](verification.md) · [English](verification.en.md) · **[日本語](verification.ja.md)** · [简体中文](verification.zh-CN.md) · [繁體中文](verification.zh-TW.md) · [Tiếng Việt](verification.vi.md) · [Русский](verification.ru.md)
 
-# v1.0.0 の検証方法
+# v1.1.0 の検証方法
 
 [← 日本語の README に戻る](README.ja.md)
 
 ## 配布ファイル
 
-[v1.0.0 リリース](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.0.0)から Windows 版 ZIP と `SHA256SUMS.txt` をダウンロードし、ダウンロード先のフォルダーで以下のコマンドを実行します。表示された SHA-256 が、一覧に記載された Windows 版 ZIP のハッシュと一致することを確認してください。
+[v1.1.0 リリース](https://github.com/arkinu19/TB371FC-Flash/releases/tag/v1.1.0)から Windows 版 ZIP と `SHA256SUMS.txt` をダウンロードし、ダウンロード先のフォルダーで以下のコマンドを実行します。表示された SHA-256 が、一覧に記載された Windows 版 ZIP のハッシュと一致することを確認してください。
 
 ```powershell
 Get-FileHash .\TB371FC-Flash-Windows-x64.zip -Algorithm SHA256
@@ -26,11 +26,14 @@ Windows 版 ZIP 内の `TB371FC-Flash` フォルダーには、実行ファイ�
 
 ## 任意のテスト
 
-標準の `cargo test --locked` には 58 件のテストが含まれます。追加の 5 件は、必要な環境が整っている場合に限り、個別に実行してください。以下の例のフォルダーは、実際のデータを保存したパスに置き換えてください。
+標準の `cargo test --locked` には 61 件のテストが含まれます。追加の 6 件は、必要な環境が整っている場合に限り、個別に実行してください。以下の例のフォルダーは、実際のデータを保存したパスに置き換えてください。
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'
 cargo test --locked check_xml_and_payloads -- --ignored
+
+$env:TB371FC_KERNEL_PARTS = 'D:\KernelEDL2'
+cargo test --locked prepare_four_kernel_archives -- --ignored
 
 $env:TB371FC_QA_SUCCESS_LOGS = 'D:\SuccessfulTransfers'
 cargo test --locked replay_local_finished_logs_if_supplied -- --ignored

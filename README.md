@@ -8,6 +8,8 @@ Lenovo **TB371FC** 전용 Windows x64 펌웨어 플래셔입니다. Rust와 egui
 
 > **설치 전에 데이터를 백업하세요.** 전체 설치, 순정 복원, 부트로더 잠금 변경은 데이터를 지울 수 있습니다. 수동 9008 모드에서는 모델을 자동 판별할 수 없습니다. 다른 Android 기기를 분리하고 대상이 TB371FC인지 직접 확인하세요.
 
+[커널 EDL 4종](kernel-edl/README.md) 중 R9.3용은 **Original #1**과 **KSU-Original #13**입니다. Android에서 USB 디버깅을 승인하세요. 부팅 정보가 일치하는 A 슬롯에서만 커널을 교체합니다.
+
 ![Flash 탭 미리보기](docs/flash.png)
 
 ## 시작하기
@@ -36,7 +38,7 @@ Lenovo **TB371FC** 전용 Windows x64 펌웨어 플래셔입니다. Rust와 egui
 
 ### Windows에서 빌드
 
-Windows x64, Rust MSVC 도구 모음, MSVC C++ 빌드 도구와 Windows SDK가 필요합니다. v1.0.0은 Rust 1.100.1로 검증했습니다.
+Windows x64, Rust MSVC 도구 모음, MSVC C++ 빌드 도구와 Windows SDK가 필요합니다. v1.1.0은 Rust 1.100.1로 검증했습니다.
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

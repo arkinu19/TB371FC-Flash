@@ -68,7 +68,7 @@ pub enum Plan {
 fn choose(
     android: Android,
     port: Option<edl::Target>,
-    stock: bool,
+    adb_only: bool,
     locate: impl FnOnce(&str) -> Result<Location>,
 ) -> Result<Plan> {
     match (android, port) {
@@ -76,18 +76,22 @@ fn choose(
             let loc = locate(&id)?;
             Ok(Plan::Automatic(id, loc))
         }
-        (Android::Inactive(id), None) if !stock => Ok(Plan::Manual(Some(locate(&id)?))),
-        (Android::Absent, None) if !stock => Ok(Plan::Manual(None)),
-        (Android::Absent, Some(t)) if !stock => Ok(Plan::Attached(t)),
+        (Android::Inactive(id), None) if !adb_only => Ok(Plan::Manual(Some(locate(&id)?))),
+        (Android::Absent, None) if !adb_only => Ok(Plan::Manual(None)),
+        (Android::Absent, Some(t)) if !adb_only => Ok(Plan::Attached(t)),
         (Android::Authorized(_) | Android::Inactive(_), Some(_)) => Err(edl::MULTIPLE.into()),
         _ => Err(ADB_REQUIRED.into()),
     }
 }
 
+pub fn requires_adb(k: &str) -> bool {
+    matches!(k, "stock_kernel" | "kernel_edl")
+}
+
 impl Plan {
-    pub fn capture(stock: bool) -> Result<Self> {
+    pub fn capture(adb_only: bool) -> Result<Self> {
         let port = edl::preflight()?;
-        choose(android()?, port, stock, usb_location::for_adb)
+        choose(android()?, port, adb_only, usb_location::for_adb)
     }
 
     fn unchanged(&self, current: &Self) -> Result<()> {
@@ -97,13 +101,16 @@ impl Plan {
         Ok(())
     }
 
-    pub fn connect(self, k: &str, tx: &Tx) -> Result<(edl::Target, String)> {
-        let stock = k == "stock_kernel";
-        self.unchanged(&Self::capture(stock)?)?;
+    pub fn connect(self, p: &Value, tx: &Tx) -> Result<(edl::Target, String)> {
+        let k = kind(p);
+        let adb_only = requires_adb(k);
+        self.unchanged(&Self::capture(adb_only)?)?;
         let mut program = xml(k);
         let target = match &self {
             Self::Automatic(id, location) => {
-                if stock {
+                if k == "kernel_edl" {
+                    program = kernel_edl::preflight(id, p)?.to_owned();
+                } else if k == "stock_kernel" {
                     let (checked, path) = stock_kernel::preflight()?;
                     if &checked != id {
                         return Err(edl::CHANGED.into());
@@ -114,7 +121,7 @@ impl Plan {
                 {
                     return Err("대상 모델 불일치".into());
                 }
-                self.unchanged(&Self::capture(stock)?)?;
+                self.unchanged(&Self::capture(adb_only)?)?;
                 note(tx, 0., edl_prompt(true));
                 adb(&["-s", id, "reboot", "edl"])?;
                 edl::wait(Some(location), tx)?
@@ -169,6 +176,8 @@ mod tests {
     }
     #[test]
     fn never_downgrade_auto_or_stock_restore_to_manual() {
+        assert!(requires_adb("kernel_edl") && requires_adb("stock_kernel"));
+        assert!(!requires_adb("oneui_full"));
         let authorized = || Android::Authorized("first".into());
         let original = choose(authorized(), None, false, |_| Ok(fixture(1))).unwrap();
         assert!(choose(authorized(), None, false, |_| Err("unmapped".into())).is_err());

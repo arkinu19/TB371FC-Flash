@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "device": "TB371FC",
+  "packages": [
+    {
+      "file": "TB371FC_OneUI9-Original_1_EDL.zip",
+      "size": 36783542,
+      "root": "tb371fc-kernel-stock-1",
+      "parts": [
+        "2eb8acc7be30adc0d93519210d8ea96167626bd08128f12a94a970e79147d992"
+      ],
+      "kind": "kernel_edl",
+      "model": "TB371FC",
+      "title": "R9.3  ·  OneUI9-Original  ·  #1",
+      "variant": "stock"
+    },
+    {
+      "file": "TB371FC_OneUI9-Optimized_18_EDL.zip",
+      "size": 42265905,
+      "root": "tb371fc-kernel-nonroot-18",
+      "parts": [
+        "3cd70be985675921eba7875dd4b83c483fee88d56b44a612fd71b3f8e60d32ea"
+      ],
+      "kind": "kernel_edl",
+      "model": "TB371FC",
+      "title": "OneUI9-Optimized  ·  #18",
+      "variant": "nonroot"
+    },
+    {
+      "file": "TB371FC_OneUI9-KSU-Original_13_EDL.zip",
+      "size": 63534595,
+      "root": "tb371fc-kernel-ksu-13",
+      "parts": [
+        "41e862c8162d4d1be00774cf8f65715ad9034d6308dabc00ad71934735bd1205"
+      ],
+      "kind": "kernel_edl",
+      "model": "TB371FC",
+      "title": "R9.3  ·  OneUI9-KSU-Original  ·  #13",
+      "variant": "ksu"
+    },
+    {
+      "file": "TB371FC_OneUI9-KSU-Optimized_17_EDL.zip",
+      "size": 42363123,
+      "root": "tb371fc-kernel-ksunext-17",
+      "parts": [
+        "ae4b0d06c806ae881c344dcf4422bc8e056dbd6039180105b7aad900142b8161"
+      ],
+      "kind": "kernel_edl",
+      "model": "TB371FC",
+      "title": "OneUI9-KSU-Optimized  ·  #17",
+      "variant": "ksunext"
+    }
+  ]
+}

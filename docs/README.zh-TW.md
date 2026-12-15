@@ -8,6 +8,8 @@
 
 > **安裝前請備份資料。** 完整安裝、還原原廠韌體及變更開機載入程式的鎖定狀態，都可能清除資料。在手動進入的 9008 模式下，工具無法自動辨識裝置型號。請中斷其他 Android 裝置的連線，並確認目標裝置為 TB371FC。
 
+[四種核心 EDL 修補程式](../kernel-edl/README.md)中的 **Original #1** 與 **KSU-Original #13** 適用於 R9.3。請在 Android 中授權 USB 偵錯。僅支援開機資訊相符的 A 插槽。
+
 ![Flash 頁籤預覽](flash.zh-TW.png)
 
 ## 開始使用
@@ -36,7 +38,7 @@
 
 ### 在 Windows 上建置
 
-需要 Windows x64、Rust MSVC 工具鏈、MSVC C++ 建置工具和 Windows SDK。v1.0.0 使用 Rust 1.100.1 在 Windows 上完成驗證。
+需要 Windows x64、Rust MSVC 工具鏈、MSVC C++ 建置工具和 Windows SDK。v1.1.0 使用 Rust 1.100.1 在 Windows 上完成驗證。
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

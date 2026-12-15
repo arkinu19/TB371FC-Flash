@@ -8,6 +8,8 @@
 
 > **安装前请备份数据。** 完整安装、恢复原厂固件以及更改引导加载程序的锁定状态均可能清除数据。在手动进入的 9008 模式下，工具无法自动识别设备型号。请断开其他 Android 设备，并确认目标设备为 TB371FC。
 
+[四种内核 EDL 补丁](../kernel-edl/README.md)中的 **Original #1** 和 **KSU-Original #13** 适用于 R9.3。请在 Android 中授权 USB 调试。仅支持启动信息匹配的 A 槽。
+
 ![Flash 选项卡预览](flash.zh-CN.png)
 
 ## 快速入门
@@ -36,7 +38,7 @@
 
 ### 在 Windows 上构建
 
-需要 Windows x64、Rust MSVC 工具链、MSVC C++ 生成工具和 Windows SDK。v1.0.0 使用 Rust 1.100.1 在 Windows 上完成了验证。
+需要 Windows x64、Rust MSVC 工具链、MSVC C++ 生成工具和 Windows SDK。v1.1.0 使用 Rust 1.100.1 在 Windows 上完成了验证。
 
 ```powershell
 git clone https://github.com/arkinu19/TB371FC-Flash.git

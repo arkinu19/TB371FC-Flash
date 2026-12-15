@@ -2,6 +2,7 @@
 mod download;
 mod edl;
 mod flash_session;
+mod kernel_edl;
 mod manual_port;
 mod monitor;
 mod sn;
@@ -41,6 +42,7 @@ fn valid_kind(k: &str) -> bool {
             | "r6_update"
             | "r6_delta"
             | "kernel_su"
+            | "kernel_edl"
             | "stock_kernel"
     )
 }
@@ -236,6 +238,7 @@ fn xml(k: &str) -> String {
             .collect::<Vec<_>>()
             .join(","),
         "kernel_su" => "rawprogram_ksu.xml".into(),
+        "kernel_edl" => kernel_edl::XMLS.into(),
         "stock_kernel" => stock_kernel::XMLS.into(),
         "r7_update" => "rawprogram_r7_update.xml,patch4.xml".into(),
         "r7_delta" => "rawprogram_r7_delta.xml,patch4.xml".into(),
@@ -347,14 +350,14 @@ fn flash(
     dl: &download::Job,
     prompts: &Sender<manual_port::Prompt>,
 ) -> Result<String> {
-    let session = flash_session::Plan::capture(kind(p) == "stock_kernel")?;
+    let session = flash_session::Plan::capture(flash_session::requires_adb(kind(p)))?;
     let (_stage, root) = prepare(p, dir, tx, dl)?;
     installed_tools(&root)?;
     let k = kind(p);
     let img = root.join("image");
     let tools = root.join("tools");
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
-    let (target, program) = session.connect(k, tx)?;
+    let (target, program) = session.connect(p, tx)?;
     if manual {
         manual_port::confirm(prompts, &target, tx)?;
     }
