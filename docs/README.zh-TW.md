@@ -8,7 +8,7 @@
 
 > **安裝前請備份資料。** 完整安裝、還原原廠韌體及變更開機載入程式的鎖定狀態，都可能清除資料。在手動進入的 9008 模式下，工具無法自動辨識裝置型號。請中斷其他 Android 裝置的連線，並確認目標裝置為 TB371FC。
 
-[四種核心 EDL 修補程式](../kernel-edl/README.md)中的 **Original #1** 與 **KSU-Original #13** 適用於 R9.3。請在 Android 中授權 USB 偵錯。僅支援開機資訊相符的 A 插槽。
+[四種核心 EDL 修補程式](../kernel-edl/README.md)中的 **Original #1** 與 **KSU-Original #13** 適用於 R9.3。請在 Android 中授權 USB 偵錯。僅支援開機資訊相符的 A 插槽。 **R10 · Optimized #18 / KSU-Optimized #17**
 
 ![Flash 頁籤預覽](flash.zh-TW.png)
 

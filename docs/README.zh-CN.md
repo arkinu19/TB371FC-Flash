@@ -8,7 +8,7 @@
 
 > **安装前请备份数据。** 完整安装、恢复原厂固件以及更改引导加载程序的锁定状态均可能清除数据。在手动进入的 9008 模式下，工具无法自动识别设备型号。请断开其他 Android 设备，并确认目标设备为 TB371FC。
 
-[四种内核 EDL 补丁](../kernel-edl/README.md)中的 **Original #1** 和 **KSU-Original #13** 适用于 R9.3。请在 Android 中授权 USB 调试。仅支持启动信息匹配的 A 槽。
+[四种内核 EDL 补丁](../kernel-edl/README.md)中的 **Original #1** 和 **KSU-Original #13** 适用于 R9.3。请在 Android 中授权 USB 调试。仅支持启动信息匹配的 A 槽。 **R10 · Optimized #18 / KSU-Optimized #17**
 
 ![Flash 选项卡预览](flash.zh-CN.png)
 

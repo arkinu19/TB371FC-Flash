@@ -8,7 +8,7 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 > **Back up your data before flashing.** A full installation, restoring stock firmware, or changing the bootloader lock state can erase your data. Manual 9008 mode cannot identify the model. Disconnect other Android devices and verify that the tablet is a TB371FC.
 
-The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** and **KSU-Original #13** for R9.3. Authorize USB debugging in Android. A verified, recognized slot A is required.
+The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** and **KSU-Original #13** for R9.3. Authorize USB debugging in Android. A verified, recognized slot A is required. **R10 · Optimized #18 / KSU-Optimized #17**
 
 ![Preview of the Flash tab](flash.en.png)
 

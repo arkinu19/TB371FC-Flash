@@ -3,6 +3,7 @@ mod download;
 mod edl;
 mod flash_session;
 mod kernel_edl;
+mod kernel_signature;
 mod manual_port;
 mod monitor;
 mod sn;
@@ -352,6 +353,9 @@ fn flash(
 ) -> Result<String> {
     let session = flash_session::Plan::capture(flash_session::requires_adb(kind(p)))?;
     let (_stage, root) = prepare(p, dir, tx, dl)?;
+    if kind(p) == "kernel_edl" {
+        kernel_edl::verify_images(p, &root.join("image"))?;
+    }
     installed_tools(&root)?;
     let k = kind(p);
     let img = root.join("image");

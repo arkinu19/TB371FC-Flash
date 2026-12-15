@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<data>
+  <program SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="{boot_a}" label="boot_a" num_partition_sectors="24576" partofsingleimage="false" physical_partition_number="4" readbackverify="false" size_in_KB="98304.0" sparse="false" start_byte_hex="0x1fe06000" start_sector="130566" />
+  <program SECTOR_SIZE_IN_BYTES="4096" file_sector_offset="0" filename="{vbmeta_a}" label="vbmeta_a" num_partition_sectors="16" partofsingleimage="false" physical_partition_number="4" readbackverify="false" size_in_KB="64.0" sparse="false" start_byte_hex="0x25f3a000" start_sector="155450" />
+</data>

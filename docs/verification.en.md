@@ -26,7 +26,7 @@ These external components ship separately from the Rust build output. This repos
 
 ## Optional tests
 
-`cargo test --locked` runs 61 tests by default. Run each of the 6 additional tests only when its prerequisites are available. Replace the sample paths with the folders containing your files.
+`cargo test --locked` runs 64 tests by default. Run each of the 6 additional tests only when its prerequisites are available. Replace the sample paths with the folders containing your files.
 
 ```powershell
 $env:TB371FC_QA_FIRMWARE = 'D:\Firmware'

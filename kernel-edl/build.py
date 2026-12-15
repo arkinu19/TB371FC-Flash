@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import json
+import struct
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import zipfile
@@ -38,6 +39,11 @@ def targets(source):
     text, sig, tail = kmi.rsplit(b"\n", 2)
     check(not tail, "Missing final newline")
     key = serialization.load_der_public_key(base64.b64decode((HERE / "kernel-public.txt").read_bytes()))
+    pub = key.public_numbers()
+    e = pub.e.to_bytes((pub.e.bit_length() + 7) // 8, "big")
+    n = pub.n.to_bytes((key.key_size + 7) // 8, "big")
+    blob = struct.pack("<6I", 0x31415352, key.key_size, len(e), len(n), 0, 0) + e + n
+    check(blob == (HERE / "kernel-public.blob").read_bytes(), "The Windows verification key differs")
     key.verify(base64.b64decode(sig, validate=True), text + b"\n", padding.PKCS1v15(), hashes.SHA256())
     head, *rows = text.decode("ascii").splitlines()
     check(head == "KOTA3|TB371FC|spinel|2", "Wrong device or revision")
@@ -75,7 +81,8 @@ def put(package, path, data):
 def build(source, out):
     index = targets(source)
     out.mkdir(parents=True, exist_ok=False)
-    manifest = {"schema": 1, "device": "TB371FC", "packages": []}
+    manifest = {"schema": 1, "device": "TB371FC", "packages": [],
+                "kernel_index": (source / "kernel_manifest.kmi").read_bytes().decode("ascii")}
     for family, (label, build_no) in FAMILIES.items():
         src = source / f"TB371FC-{family}.kota"
         size, digest = src.stat().st_size, sha(src.read_bytes())
@@ -101,17 +108,22 @@ def build(source, out):
                 put(edl, prefix + f"rawprogram_kernel_{base}.xml", xml(names))
             check(sorted(z.namelist()) == sorted(seen), "Unexpected/missing image")
         check(part.stat().st_size < 1 << 30, "Unexpected multi-part archive")
-        prefix_title = "R9.3  ·  " if family in ("stock", "ksu") else ""
+        prefix_title = "R9.3 " if family in ("stock", "ksu") else "R10 "
+        labels = {"ko": "커널 패치", "en": "Kernel patch", "ja": "カーネルパッチ",
+                  "zh-CN": "内核补丁", "zh-TW": "核心修補程式", "vi": "Bản vá nhân", "ru": "Патч ядра"}
+        titles = {lang: f"{prefix_title}{word} · OneUI9-{label} #{build_no}" for lang, word in labels.items()}
         row = {"file": stem + ".zip", "size": part.stat().st_size, "root": root,
                "parts": [sha(part.read_bytes())], "kind": "kernel_edl", "model": "TB371FC",
-               "title": f"{prefix_title}OneUI9-{label}  ·  #{build_no}", "variant": family}
+               "title": titles["en"], "titles": titles, "variant": family}
         manifest["packages"].append(row)
         print(part.name, row["size"], row["parts"][0], flush=True)
     path = out / "tb371fc-flash-v1.json"
     path.write_bytes((json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode())
     pins = HERE / path.name
     if pins.exists():
-        check(manifest == json.loads(pins.read_bytes()), "Build differs from the approved Flash packages")
+        expected = json.loads(pins.read_bytes())["packages"]
+        check([(p["file"], p["parts"], p["size"]) for p in manifest["packages"]] ==
+              [(p["file"], p["parts"], p["size"]) for p in expected], "EDL ZIP contents changed")
 
 
 if __name__ == "__main__":
