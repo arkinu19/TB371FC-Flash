@@ -27,7 +27,6 @@ ADB 승인이 없으면 화면 안내에 따라 수동으로 연결하세요. �
 펌웨어 ZIP의 SHA-256을 확인합니다. 펌웨어에 포함된 Windows 실행 파일을 사용하지 않습니다.
 순정 커널 복원은 Android USB 디버깅 승인이 필요합니다. 전체 설치나 순정 ZUI
 복구에는 데이터 삭제 위험이 있습니다. 장치에 쓰기 전 기존 ROM의 안내를 확인하세요.
-이 버전은 PC에서 검증했으며 실기기 플래싱 검증은 하지 않았습니다.
 
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
@@ -36,7 +35,6 @@ Install the 9008 driver before flashing. Manual mode cannot identify the model. 
 The 9008 wait is 90 seconds. The loader has a 60-second limit before partition writing begins.
 During a write, a 60-second stall triggers a warning only. Keep USB connected and do not force quit.
 Check flash-*.log if the result is uncertain, and check boot on the tablet after a successful transfer.
-Hardware flashing was not tested for this release.
 
 Bundled components
 Android platform tools and libraries, Qualcomm USB driver and EDL tools, the TB371FC loader and libwinpthread are supplied separately from the Rust source.
