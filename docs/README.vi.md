@@ -8,7 +8,7 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 > **Hãy sao lưu dữ liệu trước khi cài đặt.** Cài đặt đầy đủ, khôi phục firmware gốc hoặc thay đổi trạng thái khóa của bộ nạp khởi động có thể xóa dữ liệu. Ở chế độ 9008 thủ công, ứng dụng không thể tự nhận dạng mẫu thiết bị. Hãy ngắt kết nối các thiết bị Android khác và tự kiểm tra để chắc chắn rằng thiết bị cần nạp là TB371FC.
 
-![Xem trước thẻ Flash](flash.png)
+![Xem trước thẻ Flash](flash.vi.png)
 
 ## Bắt đầu
 
