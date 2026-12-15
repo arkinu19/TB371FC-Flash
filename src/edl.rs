@@ -1,0 +1,555 @@
+//! Read Windows PnP state without opening the serial port or starting PowerShell.
+use super::*;
+use std::time::Instant;
+use usb_location::Location;
+use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
+
+const HARDWARE: &str = r"USB\VID_05C6&PID_9008";
+pub const INSTALL: &str =
+    "9008 드라이버가 없습니다. 상단의 ‘9008 드라이버 설치’를 누르고 관리자 권한을 승인하세요.";
+pub const REPAIR: &str =
+    "9008 포트를 사용할 수 없습니다. USB를 다시 연결하고 장치 관리자에서 드라이버를 확인하세요.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    Ready,
+    Missing,
+    Problem,
+    Unknown,
+}
+impl Driver {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Ready => "9008 드라이버 설치됨",
+            Self::Missing => INSTALL,
+            Self::Problem => REPAIR,
+            Self::Unknown => "9008 드라이버 조회 실패",
+        }
+    }
+}
+
+// With no device present, look for a published serial driver that actually
+// lists this hardware ID. The bundled INF beside the app is not evidence.
+fn supports_9008(bytes: &[u8]) -> bool {
+    let text = if let Some(data) = bytes.strip_prefix(&[0xff, 0xfe]) {
+        String::from_utf16_lossy(
+            &data
+                .chunks_exact(2)
+                .map(|p| u16::from_le_bytes([p[0], p[1]]))
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    };
+    let (mut ports, mut matched) = (false, false);
+    let mut x86 = false;
+    for line in text.lines() {
+        let line = line.split(';').next().unwrap().trim();
+        if line.starts_with('[') {
+            x86 = line.to_ascii_lowercase().contains(".ntx86");
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim().eq_ignore_ascii_case("Class") {
+            ports |= value.trim().trim_matches('"').eq_ignore_ascii_case("Ports");
+        } else if !x86 {
+            matched |= value
+                .split(',')
+                .skip(1)
+                .any(|id| id.trim().trim_matches('"').eq_ignore_ascii_case(HARDWARE));
+        }
+    }
+    ports && matched
+}
+
+fn published_driver() -> Driver {
+    let Some(root) = std::env::var_os("SystemRoot") else {
+        return Driver::Unknown;
+    };
+    let Ok(entries) = fs::read_dir(Path::new(&root).join("INF")) else {
+        return Driver::Unknown;
+    };
+    let mut result = Driver::Missing;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            result = Driver::Unknown;
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if !name.starts_with("oem") || !name.ends_with(".inf") {
+            continue;
+        }
+        match fs::read(entry.path()) {
+            Ok(data) if supports_9008(&data) => return Driver::Ready,
+            Err(_) => result = Driver::Unknown,
+            _ => {}
+        }
+    }
+    result
+}
+
+fn port_name(name: &str) -> Option<String> {
+    let (_, end) = name.rsplit_once("(COM")?;
+    let n = end.strip_suffix(')')?;
+    if !n.bytes().all(|b| b.is_ascii_digit()) || n.parse::<u16>().ok()? == 0 {
+        return None;
+    }
+    Some(format!("COM{n}"))
+}
+
+pub(crate) fn device_ids() -> Result<Vec<u16>> {
+    let filter = windows_sys::core::w!("USB");
+    let flags = CM_GETIDLIST_FILTER_PRESENT | CM_GETIDLIST_FILTER_ENUMERATOR;
+    for _ in 0..3 {
+        let mut size = 0;
+        // SAFETY: filter is a static terminated string, size is in UTF-16 units.
+        if unsafe { CM_Get_Device_ID_List_SizeW(&mut size, filter, flags) } != CR_SUCCESS {
+            break;
+        }
+        let mut ids = vec![0u16; size as usize];
+        match unsafe { CM_Get_Device_ID_ListW(filter, ids.as_mut_ptr(), size, flags) } {
+            CR_SUCCESS => return Ok(ids),
+            CR_BUFFER_SMALL => continue, // hotplug between the two calls
+            _ => break,
+        }
+    }
+    Err("9008 조회 실패".into())
+}
+
+fn registered_port(node: u32) -> Option<String> {
+    use windows_sys::Win32::System::Registry::*;
+    let mut key = std::ptr::null_mut();
+    // Open only this present device's existing hardware key, read-only.
+    if unsafe {
+        CM_Open_DevNode_Key(
+            node,
+            KEY_QUERY_VALUE,
+            0,
+            RegDisposition_OpenExisting,
+            &mut key,
+            CM_REGISTRY_HARDWARE,
+        )
+    } != CR_SUCCESS
+    {
+        return None;
+    }
+    let mut data = [0u16; 32];
+    let mut bytes = std::mem::size_of_val(&data) as u32;
+    // SAFETY: key was opened above, both pointers remain valid for this call.
+    let rc = unsafe {
+        let rc = RegGetValueW(
+            key,
+            std::ptr::null(),
+            windows_sys::core::w!("PortName"),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            data.as_mut_ptr().cast(),
+            &mut bytes,
+        );
+        RegCloseKey(key);
+        rc
+    };
+    if rc != 0 {
+        return None;
+    }
+    Some(
+        String::from_utf16(&data)
+            .ok()?
+            .trim_end_matches('\0')
+            .to_ascii_uppercase(),
+    )
+}
+
+fn active_port(
+    status: u32,
+    problem: u32,
+    name: &str,
+    registered: Option<&str>,
+) -> std::result::Result<String, Driver> {
+    if status & DN_HAS_PROBLEM != 0 && problem == CM_PROB_FAILED_INSTALL {
+        return Err(Driver::Missing);
+    }
+    if status & (DN_STARTED | DN_HAS_PROBLEM) != DN_STARTED {
+        return Err(Driver::Problem);
+    }
+    port_name(name)
+        .filter(|port| Some(port.as_str()) == registered)
+        .ok_or(Driver::Problem)
+}
+
+pub const CHANGED: &str = "USB 연결 위치나 대상 기기가 바뀌었습니다. 처음부터 다시 확인하세요.";
+pub const MULTIPLE: &str = "다른 USB 기기를 분리하세요.";
+const TIMEOUT: &str = "9008 연결 시간 초과 · USB 연결과 드라이버를 확인하세요.";
+const QUERY: &str = "9008 조회 실패";
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Target {
+    pub port: String,
+    pub location: Location,
+    // Never log the Windows device instance ID.
+    instance: String,
+}
+
+enum Probe {
+    Empty,
+    Pending(Driver),
+    Multiple,
+    Connected(Target),
+}
+
+fn match_id(id: &str) -> bool {
+    let Some((model, serial)) = id.rsplit_once('\\') else {
+        return false;
+    };
+    if serial.is_empty() {
+        return false;
+    }
+    let Some(suffix) = model.strip_prefix(HARDWARE) else {
+        return false;
+    };
+    suffix.is_empty()
+        || suffix
+            .strip_prefix("&MI_")
+            .is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn probe() -> Result<Probe> {
+    let ids = device_ids()?;
+    let mut nodes = Vec::new();
+    let mut parents = Vec::new();
+    for id in ids.split_inclusive(|&c| c == 0) {
+        if id.last() != Some(&0) {
+            return Err(QUERY.into());
+        }
+        let instance = String::from_utf16_lossy(&id[..id.len() - 1]).to_ascii_uppercase();
+        if !match_id(&instance) {
+            continue;
+        }
+        let mut node = 0;
+        // SAFETY: id includes the NUL terminator and output pointers are live.
+        if unsafe { CM_Locate_DevNodeW(&mut node, id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) }
+            != CR_SUCCESS
+        {
+            return Err(QUERY.into());
+        }
+        if instance.starts_with(&format!("{HARDWARE}&MI_")) {
+            let mut parent = 0;
+            if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS {
+                return Err(QUERY.into());
+            }
+            parents.push(parent);
+        }
+        nodes.push((node, instance));
+    }
+    // The composite parent and its interface describe one physical device.
+    // Never choose between two candidate interfaces or devices.
+    nodes.retain(|(n, _)| !parents.contains(n));
+    if nodes.len() > 1 {
+        return Ok(Probe::Multiple);
+    }
+    let Some((node, instance)) = nodes.pop() else {
+        return Ok(Probe::Empty);
+    };
+    let (mut status, mut problem) = (0, 0);
+    if unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, node, 0) } != CR_SUCCESS {
+        return Err(QUERY.into());
+    }
+    let mut name = [0u16; 512];
+    let mut bytes = std::mem::size_of_val(&name) as u32;
+    // SAFETY: buffer length is in bytes, label conversion stays inside the array.
+    let rc = unsafe {
+        CM_Get_DevNode_Registry_PropertyW(
+            node,
+            CM_DRP_FRIENDLYNAME,
+            std::ptr::null_mut(),
+            name.as_mut_ptr().cast(),
+            &mut bytes,
+            0,
+        )
+    };
+    let label = if rc == CR_SUCCESS {
+        String::from_utf16_lossy(&name)
+    } else {
+        String::new()
+    };
+    match active_port(
+        status,
+        problem,
+        label.trim_end_matches('\0'),
+        registered_port(node).as_deref(),
+    ) {
+        Ok(port) => Ok(Probe::Connected(Target {
+            port,
+            location: usb_location::for_node(node)?,
+            instance,
+        })),
+        Err(d) => Ok(Probe::Pending(d)),
+    }
+}
+
+fn single(state: Probe) -> Result<Option<Target>> {
+    match state {
+        Probe::Connected(t) => Ok(Some(t)),
+        Probe::Empty => Ok(None),
+        Probe::Multiple => Err(MULTIPLE.into()),
+        Probe::Pending(d) => Err(d.message().into()),
+    }
+}
+
+pub fn ports() -> Result<Vec<String>> {
+    Ok(single(probe()?)?.into_iter().map(|t| t.port).collect())
+}
+
+// Recheck on the worker. The UI's cached status never authorizes a reboot.
+fn checked(state: Probe, published: impl FnOnce() -> Driver) -> Result<Option<Target>> {
+    let current = single(state)?;
+    if current.is_none() {
+        let d = published();
+        if d != Driver::Ready {
+            return Err(d.message().into());
+        }
+    }
+    Ok(current)
+}
+
+pub fn preflight() -> Result<Option<Target>> {
+    checked(probe()?, published_driver)
+}
+
+pub fn recheck(target: &Target) -> Result<()> {
+    verify_snapshot(target, probe()?)
+}
+
+fn verify_snapshot(target: &Target, state: Probe) -> Result<()> {
+    if single(state)?.as_ref() != Some(target) {
+        return Err(CHANGED.into());
+    }
+    Ok(())
+}
+
+pub fn scan(refresh: bool) -> (std::result::Result<String, String>, Driver) {
+    let driver = match probe() {
+        Ok(Probe::Empty) => None,
+        Ok(Probe::Connected(t)) => return (Ok(t.port), Driver::Ready),
+        Ok(Probe::Multiple) => {
+            return (
+                Err("9008 장치가 여러 대입니다. 한 대만 연결하세요.".into()),
+                Driver::Unknown,
+            )
+        }
+        Ok(Probe::Pending(d)) => Some(d),
+        Err(e) => return (Err(e.to_string()), Driver::Unknown),
+    };
+    let driver = driver.unwrap_or_else(|| {
+        static CACHE: std::sync::Mutex<Option<(Instant, Driver)>> = std::sync::Mutex::new(None);
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, value)) = *cache {
+            if !refresh && at.elapsed() < Duration::from_secs(30) {
+                return value;
+            }
+        }
+        let value = published_driver();
+        *cache = Some((Instant::now(), value));
+        value
+    });
+    let status = match driver {
+        Driver::Missing => "설치 필요".into(),
+        Driver::Problem => "포트 오류".into(),
+        _ => String::new(),
+    };
+    (Ok(status), driver)
+}
+
+const LIMIT: Duration = Duration::from_secs(90);
+const SLOW: &str = "Windows에서 9008 포트를 준비 중입니다. USB 연결을 유지하세요.";
+
+// During hotplug even a normal re-enumeration can momentarily report a missing
+// driver or a vanished devnode. Retry only until the original deadline.
+fn poll(
+    state: Result<Probe>,
+    expected: Option<&Location>,
+    elapsed: Duration,
+) -> Result<Option<Target>> {
+    match state {
+        Ok(Probe::Multiple) => Err(MULTIPLE.into()),
+        Ok(Probe::Connected(t)) if expected.is_some_and(|loc| loc != &t.location) => {
+            Err(CHANGED.into())
+        }
+        Ok(Probe::Connected(t)) if elapsed <= LIMIT => Ok(Some(t)),
+        _ if elapsed < LIMIT => Ok(None),
+        Ok(Probe::Pending(d)) => Err(d.message().into()),
+        Err(e) => Err(e),
+        _ => Err(TIMEOUT.into()),
+    }
+}
+
+pub fn wait(expected: Option<&Location>, tx: &Tx) -> Result<Target> {
+    let start = Instant::now();
+    let mut warned = false;
+    loop {
+        let state = probe();
+        let elapsed = start.elapsed();
+        if !warned
+            && elapsed >= Duration::from_secs(5)
+            && matches!(state, Err(_) | Ok(Probe::Pending(_)))
+        {
+            note(tx, 0., SLOW);
+            warned = true;
+        }
+        if let Some(target) = poll(state, expected, elapsed)? {
+            return Ok(target);
+        }
+        thread::sleep(Duration::from_millis(400).min(LIMIT.saturating_sub(start.elapsed())));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn require_serial_inf_and_matching_hardware() {
+        let sample = format!(
+            "[Version]\nClass = Ports\n[Q.NTamd64]\n%name% = install, {HARDWARE} ; QDLoader"
+        );
+        assert!(supports_9008(sample.as_bytes()));
+        let wide = format!("\u{feff}{sample}")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        assert!(supports_9008(&wide));
+        for invalid in [
+            sample.replace("Ports", "USB"),
+            sample.replace("9008", "900E"),
+            sample.replace("NTamd64", "NTx86"),
+            sample.replace("%name%", ";%name%"),
+        ] {
+            assert!(!supports_9008(invalid.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn attached_device_needs_healthy_com_port() {
+        let label = "Qualcomm HS-USB QDLoader 9008 (COM12)";
+        assert_eq!(
+            active_port(DN_STARTED, 0, label, Some("COM12")),
+            Ok("COM12".into())
+        );
+        assert_eq!(
+            active_port(DN_STARTED, 0, label, Some("COM14")),
+            Err(Driver::Problem)
+        );
+        assert_eq!(
+            active_port(DN_STARTED, 0, label, None),
+            Err(Driver::Problem)
+        );
+        assert_eq!(
+            active_port(DN_HAS_PROBLEM, 28, "QUSB_BULK", None),
+            Err(Driver::Missing)
+        );
+        assert_eq!(
+            active_port(DN_HAS_PROBLEM, 10, label, Some("COM12")),
+            Err(Driver::Problem)
+        );
+        for bad in ["QUSB_BULK", "(COM0)", "(COM12a)", "(COM-1)"] {
+            assert_eq!(active_port(DN_STARTED, 0, bad, None), Err(Driver::Problem));
+        }
+    }
+
+    #[test]
+    fn composite_hardware_id_boundary() {
+        assert!(match_id(r"USB\VID_05C6&PID_9008\TEST"));
+        assert!(match_id(r"USB\VID_05C6&PID_9008&MI_00\TEST"));
+        assert!(!match_id(r"USB\VID_05C6&PID_90080\TEST"));
+        assert!(!match_id(r"USB\VID_05C6&PID_9008&MI_ZZ\TEST"));
+    }
+
+    fn target(n: u32) -> Target {
+        Target {
+            port: "COM5".into(),
+            location: usb_location::fixture(n),
+            instance: "instance".into(),
+        }
+    }
+
+    #[test]
+    fn driver_required_even_before_edl_is_present() {
+        for state in [Driver::Missing, Driver::Problem, Driver::Unknown] {
+            assert!(checked(Probe::Empty, || state).is_err());
+            assert!(checked(Probe::Pending(state), || Driver::Ready).is_err());
+        }
+        assert!(checked(Probe::Empty, || Driver::Ready).unwrap().is_none());
+        assert!(checked(Probe::Connected(target(1)), || panic!())
+            .unwrap()
+            .is_some());
+        assert!(checked(Probe::Multiple, || Driver::Ready).is_err());
+    }
+
+    #[test]
+    fn delayed_driver_and_transient_pnp_share_one_deadline() {
+        let location = usb_location::fixture(1);
+        for (t, s) in [
+            (0, Ok(Probe::Empty)),
+            (6, Ok(Probe::Pending(Driver::Missing))),
+            (30, Err(QUERY.into())),
+            (60, Ok(Probe::Pending(Driver::Problem))),
+        ] {
+            assert!(poll(s, Some(&location), Duration::from_secs(t))
+                .unwrap()
+                .is_none());
+        }
+        assert!(poll(
+            Ok(Probe::Connected(target(1))),
+            Some(&location),
+            Duration::from_secs(89)
+        )
+        .unwrap()
+        .is_some());
+        for state in [
+            Ok(Probe::Empty),
+            Ok(Probe::Pending(Driver::Missing)),
+            Err(QUERY.into()),
+        ] {
+            assert!(poll(state, None, LIMIT).is_err());
+        }
+        assert!(poll(
+            Ok(Probe::Connected(target(1))),
+            None,
+            LIMIT + Duration::from_millis(1)
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn refuse_wrong_port_multiple_and_replacement_before_write() {
+        let original = target(1);
+        for state in [Probe::Connected(target(2)), Probe::Multiple] {
+            assert!(poll(Ok(state), Some(&original.location), Duration::ZERO).is_err());
+        }
+        assert!(verify_snapshot(&original, Probe::Connected(target(1))).is_ok());
+        for changed in [
+            Target {
+                instance: "other".into(),
+                ..target(1)
+            },
+            Target {
+                port: "COM7".into(),
+                ..target(1)
+            },
+            target(2),
+        ] {
+            assert!(verify_snapshot(&original, Probe::Connected(changed)).is_err());
+        }
+        assert!(verify_snapshot(&original, Probe::Empty).is_err());
+        assert!(verify_snapshot(&original, Probe::Multiple).is_err());
+    }
+
+    #[test]
+    #[ignore = "checks the current Windows PnP and driver state"]
+    fn windows_probe() {
+        let (ports, driver) = scan(true);
+        println!("EDL {ports:?} driver {driver:?}");
+        assert!(ports.is_ok());
+    }
+}

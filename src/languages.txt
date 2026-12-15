@@ -1,0 +1,138 @@
+한국어|English|日本語|简体中文|繁體中文|Tiếng Việt|Русский
+전체 설치|Full install|全体インストール|完整安装|完整安裝|Cài mới|Полная установка
+순정 복원|Stock restore|純正に復元|恢复原厂系统|還原原廠系統|Khôi phục gốc|Заводская прошивка
+통합 패치|Full patch|統合パッチ|完整补丁|完整修補程式|Bản vá đầy đủ|Полный патч
+델타 패치|Delta patch|差分パッチ|增量补丁|差異修補程式|Bản vá delta|Дельта-патч
+ROM 및 패치|ROM & patches|ROM とパッチ|ROM 和补丁|ROM 與修補程式|ROM và bản vá|Прошивки и патчи
+부트로더 잠금 상태 변경|Change bootloader lock state|ブートローダーのロック状態を変更|更改引导加载程序锁定状态|變更開機載入程式鎖定狀態|Đổi trạng thái khóa bootloader|Изменение блокировки загрузчика
+부트로더|Bootloader|ブートローダー|引导加载程序|開機載入程式|Bootloader|Загрузчик
+기기 확인을 눌러 연결 상태를 확인하세요.|Select Check device to inspect the connection.|「端末を確認」で接続状態を確認してください。|点击“检查设备”查看连接状态。|按「檢查裝置」查看連線狀態。|Chọn Kiểm tra thiết bị để xem kết nối.|Нажмите «Проверить устройство», чтобы проверить подключение.
+기기 확인|Check device|端末を確認|检查设备|檢查裝置|Kiểm tra thiết bị|Проверить устройство
+9008 드라이버 설치 명령 완료|9008 driver command completed.|9008 ドライバーの処理が完了しました。|9008 驱动安装命令已完成。|9008 驅動程式安裝命令已完成。|Đã chạy lệnh cài trình điều khiển 9008.|Команда установки драйвера 9008 выполнена.
+EDL 모드로 진입합니다|Entering EDL mode|EDL モードに移行します|正在进入 EDL 模式|正在進入 EDL 模式|Đang vào chế độ EDL|Переход в режим EDL
+ADB 연결 감지 안됨|No ADB connection detected|ADB 接続なし|未检测到 ADB 连接|未偵測到 ADB 連線|Không phát hiện kết nối ADB|ADB не обнаружен
+Fastboot 전환 요청 완료|Fastboot requested|Fastboot への移行を要求しました|已请求进入 Fastboot|已要求進入 Fastboot|Đã yêu cầu vào Fastboot|Запрошен Fastboot
+9008 드라이버 설치됨|9008 driver installed|9008 ドライバー導入済み|已安装 9008 驱动|已安裝 9008 驅動程式|Đã cài trình điều khiển 9008|Драйвер 9008 установлен
+9008 드라이버 재설치|Reinstall 9008 driver|9008 ドライバー再導入|重装 9008 驱动|重裝 9008 驅動程式|Cài lại trình điều khiển 9008|Переустановить 9008
+9008 드라이버가 없습니다. 상단의 ‘9008 드라이버 설치’를 누르고 관리자 권한을 승인하세요.|No 9008 driver. Select Install 9008 driver at the top and approve the administrator prompt.|上部の「9008 ドライバーを導入」を押し、管理者権限を許可してください。|缺少 9008 驱动。点击上方的“安装 9008 驱动”并批准管理员权限。|缺少 9008 驅動程式。按上方的「安裝 9008 驅動程式」並允許系統管理員權限。|Thiếu trình điều khiển 9008. Chọn cài ở trên và cấp quyền quản trị.|Нет драйвера 9008. Нажмите «Установить драйвер 9008» вверху и подтвердите права администратора.
+9008 포트를 사용할 수 없습니다. USB를 다시 연결하고 장치 관리자에서 드라이버를 확인하세요.|9008 port unavailable. Reconnect USB and check the driver in Device Manager.|9008 ポートが使えません。USB を再接続し、デバイス マネージャーでドライバーを確認してください。|9008 端口不可用。请重新连接 USB 并在设备管理器中检查驱动。|9008 連接埠無法使用。請重新連接 USB 並在裝置管理員檢查驅動程式。|Cổng 9008 không khả dụng. Kết nối lại USB và kiểm tra trình điều khiển trong Device Manager.|Порт 9008 недоступен. Подключите USB заново и проверьте драйвер в диспетчере устройств.
+9008 드라이버 조회 실패|Cannot check the 9008 driver|9008 ドライバーを確認できません|无法检查 9008 驱动|無法檢查 9008 驅動程式|Không thể kiểm tra trình điều khiển 9008|Не удалось проверить драйвер 9008
+설치 필요|Install|要導入|需安装|需安裝|Cần cài|Установить
+포트 오류|Port error|ポート異常|端口错误|連接埠錯誤|Lỗi cổng|Сбой порта
+9008 연결 시간 초과 · USB 연결과 드라이버를 확인하세요.|9008 timeout · Check USB and driver|9008 タイムアウト · USB とドライバーを確認してください|9008 连接超时 · 检查 USB 和驱动|9008 連線逾時 · 檢查 USB 和驅動程式|Hết giờ 9008 · Kiểm tra USB và trình điều khiển|Тайм-аут 9008 · Проверьте USB и драйвер
+9008 드라이버 설치|Install 9008 driver|9008 ドライバーを導入|安装 9008 驱动|安裝 9008 驅動程式|Cài trình điều khiển 9008|Установить драйвер 9008
+설치할 패키지|Select a package|パッケージを選択|选择安装包|選擇安裝套件|Chọn gói cài đặt|Выберите пакет
+전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.|A full install erases all internal data. Back up first.|全体インストールで内部データが消去されます。先にバックアップしてください。|完整安装会清除内部数据。请先备份。|完整安裝將清除內部資料，請先備份。|Cài mới sẽ xóa dữ liệu trong máy. Hãy sao lưu trước.|Все данные во внутренней памяти будут удалены. Сначала сделайте резервную копию.
+One UI R5 또는 R6 EDL 설치 기기 전용입니다.|Only for One UI R5 or R6 installed via EDL.|EDL で導入した One UI R5 または R6 専用です。|仅适用于通过 EDL 安装的 One UI R5 或 R6。|僅適用於透過 EDL 安裝的 One UI R5 或 R6。|Chỉ dành cho One UI R5 hoặc R6 cài qua EDL.|Только для One UI R5 или R6, установленной через EDL.
+원본 One UI R5 EDL 설치 기기 전용입니다. 다른 버전에는 적용하지 마세요.|Only for the original One UI R5 EDL build. Do not apply to other versions.|元の One UI R5 EDL 専用です。他のバージョンには適用しないでください。|仅适用于原始 One UI R5 EDL 版本。请勿用于其他版本。|僅適用於原始 One UI R5 EDL 版本。請勿用於其他版本。|Chỉ dùng với bản One UI R5 EDL gốc. Không áp dụng cho phiên bản khác.|Только для исходной One UI R5 EDL. Не применяйте к другим версиям.
+패키지 폴더  ·  원본 ZIP 또는 분할 파일이 없으면 GitHub에서 다운로드합니다.|Package folder · Missing ZIP parts are downloaded from GitHub.|保存先 · ZIP や不足する分割ファイルは GitHub から取得します。|安装包目录 · 缺少的分卷将从 GitHub 下载。|套件資料夾 · 從 GitHub 下載缺少的分割檔。|Thư mục gói · Tải các phần còn thiếu từ GitHub.|Папка пакетов · Недостающие части загружаются с GitHub.
+USB 디버깅을 승인하거나, 압축 해제 후 안내에 따라 9008 모드로 연결하세요.|Authorize USB debugging or connect in 9008 mode when prompted after extraction.|USB デバッグを許可するか、展開後の案内に従い 9008 モードで接続してください。|允许 USB 调试，或在解压后按提示以 9008 模式连接。|允許 USB 偵錯，或在解壓縮後依提示以 9008 模式連線。|Cho phép gỡ lỗi USB hoặc kết nối ở chế độ 9008 khi được nhắc sau khi giải nén.|Разрешите отладку по USB или подключите планшет в режиме 9008 после распаковки по запросу.
+OEM 잠금 해제를 허용하고 USB 디버깅을 승인한 뒤 Fastboot로 진입하세요.|Allow OEM unlocking and USB debugging, then enter Fastboot.|OEM ロック解除と USB デバッグを許可して Fastboot に入ってください。|允许 OEM 解锁及 USB 调试后进入 Fastboot。|允許 OEM 解鎖及 USB 偵錯後進入 Fastboot。|Cho phép mở khóa OEM và gỡ lỗi USB rồi vào Fastboot.|Разрешите разблокировку OEM и отладку по USB, затем войдите в Fastboot.
+Fastboot로 재부팅|Reboot to Fastboot|Fastboot で再起動|重启到 Fastboot|重新啟動至 Fastboot|Khởi động vào Fastboot|Перейти в Fastboot
+기기 모델과 잠금 상태를 확인하세요. 잠금 상태를 변경하면 데이터가 초기화됩니다.|Check the model and lock status. Changing the lock status erases all data.|機種とロック状態を確認してください。変更するとデータが消去されます。|请检查机型和锁定状态。更改锁定状态会清除数据。|請確認機型和鎖定狀態。變更鎖定狀態會清除資料。|Kiểm tra mẫu máy và trạng thái khóa. Thay đổi trạng thái khóa sẽ xóa dữ liệu.|Проверьте модель и состояние блокировки. При изменении будут удалены все данные.
+리락은 잠금 부팅이 검증된 서명과 proinfo 파티션이 필요합니다. 호환되지 않으면 부팅이 차단될 수 있습니다.|Relocking requires a verified, compatible signed ROM and proinfo. An incompatible ROM may fail to boot.|再ロックには動作確認済みの署名付き ROM と proinfo が必要です。非対応の場合は起動できなくなります。|重新上锁需要已验证兼容的签名 ROM 和 proinfo 分区。不兼容可能导致无法启动。|重新上鎖需有驗證相容的簽署 ROM 和 proinfo 分割區。不相容可能導致無法開機。|Khóa lại cần ROM đã ký tương thích và phân vùng proinfo. ROM không tương thích có thể khiến máy không khởi động.|Для блокировки нужны совместимая подписанная прошивка и раздел proinfo. Несовместимая прошивка может не загрузиться.
+R5 전체 설치 후에는 초기 설정을 마치고 이 화면에서 별도로 리락하세요.|After a full R5 install, finish setup before relocking here.|R5 の全体インストール後、初期設定を済ませてからここで再ロックしてください。|完整安装 R5 后，完成初始设置再在此重新上锁。|完整安裝 R5 後，請完成初始設定再於此重新上鎖。|Cài xong R5, hãy hoàn tất thiết lập trước khi khóa lại tại đây.|После установки R5 завершите начальную настройку, затем вернитесь сюда для блокировки.
+리락  ·  잠금|Relock|再ロック|重新上锁|重新上鎖|Khóa lại|Заблокировать
+언락  ·  잠금 해제|Unlock|ロック解除|解锁|解鎖|Mở khóa|Разблокировать
+TB371FC 한 대만 연결했고 설치 조건과 데이터 삭제 가능성을 확인했습니다.|Only one TB371FC is connected. I checked compatibility and understand that data may be erased.|TB371FC を 1 台だけ接続し、適用条件とデータ消去の可能性を確認しました。|仅连接了一台 TB371FC，已确认安装条件并了解数据可能被清除。|只連接了一台 TB371FC，已確認安裝條件並了解資料可能被清除。|Tôi chỉ kết nối một TB371FC, đã kiểm tra điều kiện và hiểu dữ liệu có thể bị xóa.|Подключён один TB371FC. Я проверил совместимость и понимаю, что данные могут быть удалены.
+확인 입력|Type to confirm|確認用に入力|输入确认|輸入確認|Nhập để xác nhận|Введите для подтверждения
+다운로드 및 검증|Download & verify|ダウンロードと検証|下载并验证|下載並驗證|Tải và xác minh|Скачать и проверить
+EDL 플래싱 시작|Start EDL flash|EDL 書き込み開始|开始 EDL 刷写|開始 EDL 刷寫|Bắt đầu nạp EDL|Начать прошивку EDL
+리락 실행|Confirm relock|再ロック実行|确认上锁|確認上鎖|Xác nhận khóa lại|Подтвердить блокировку
+언락 실행|Confirm unlock|ロック解除実行|确认解锁|確認解鎖|Xác nhận mở khóa|Подтвердить разблокировку
+실행 실패|Command failed|実行失敗|执行失败|執行失敗|Lệnh thất bại|Ошибка команды
+해당 모드의 기기를 한 대만 연결하고 USB 승인을 확인하세요.|Connect one device in the requested mode and authorize USB.|対象モードで 1 台だけ接続し、USB を許可してください。|请仅连接一台对应模式的设备并允许 USB 调试。|請只連接一台對應模式的裝置並允許 USB 偵錯。|Chỉ kết nối một thiết bị đúng chế độ và cho phép USB.|Подключите одно устройство в нужном режиме и разрешите USB.
+대상 모델 불일치|Model mismatch|機種不一致|型号不符|型號不符|Sai mẫu máy|Другая модель
+확인 실패|Check failed|確認失敗|检查失败|檢查失敗|Kiểm tra thất bại|Ошибка проверки
+Fastboot 모델 확인 필요|Verify Fastboot model|Fastboot 機種を確認|请检查 Fastboot 型号|請檢查 Fastboot 型號|Kiểm tra mẫu Fastboot|Проверьте модель Fastboot
+현재 잠금 해제 여부|Currently unlocked|現在のロック解除状態|当前解锁状态|目前解鎖狀態|Trạng thái mở khóa|Состояние разблокировки
+전환 중단|Change stopped|変更中止|已停止更改|已停止變更|Đã dừng thay đổi|Изменение отменено
+proinfo 파티션을 확인하지 못했습니다.|Cannot verify proinfo partition.|proinfo を確認できません。|无法验证 proinfo 分区。|無法驗證 proinfo 分割區。|Không xác minh được proinfo.|Раздел proinfo не подтверждён.
+명령 전달 완료 · 태블릿에서 승인 후 재부팅하고 잠금 상태를 다시 확인하세요.|Command sent. Confirm on the tablet, reboot and check the lock state.|端末で承認後、再起動してロック状態を確認してください。|命令已发送。请在平板上确认，重启后检查锁定状态。|命令已送出。請在平板確認，重啟後檢查鎖定狀態。|Đã gửi lệnh. Xác nhận trên máy, khởi động lại và kiểm tra khóa.|Команда отправлена. Подтвердите на планшете, перезагрузите и проверьте статус.
+파일이 불완전합니다.|Incomplete file.|不完全なファイルです。|文件不完整。|檔案不完整。|Tệp chưa đầy đủ.|Неполный файл.
+ZIP 크기가 맞지 않습니다. 원본을 확인하세요.|ZIP size mismatch. Check the original.|ZIP サイズが一致しません。|ZIP 大小不符。|ZIP 大小不符。|Sai kích thước ZIP.|Размер ZIP не совпадает.
+SHA-256 검증|SHA-256 check|SHA-256 検証|SHA-256 验证|SHA-256 驗證|Kiểm tra SHA-256|Проверка SHA-256
+번 조각 손상 · 설치 중단| · corrupt part, install stopped|番が破損、導入中止|号分卷损坏，安装已停止|號分割檔損壞，安裝已停止| · phần bị lỗi, đã dừng| · часть повреждена, установка остановлена
+번 조각| · part|番のファイル|号分卷|號分割檔| · phần| · часть
+손상된 조각|Corrupt part|破損ファイル|损坏的分卷|損壞的分割檔|Phần bị lỗi|Повреждённая часть
+조각|Part|分割|分卷|分割檔|Phần|Часть
+GitHub 조각 다운로드 실패 · 원본 ZIP을 패키지 폴더에 넣어도 됩니다.|GitHub download failed. Place the original ZIP in the package folder.|GitHub 取得失敗。保存先に元の ZIP を置いてください。|GitHub 下载失败。可将原始 ZIP 放入安装包目录。|GitHub 下載失敗。可將原始 ZIP 放入套件資料夾。|Tải GitHub thất bại. Hãy đặt ZIP gốc vào thư mục gói.|Ошибка GitHub. Поместите исходный ZIP в папку пакетов.
+다운로드 검증 실패 · 다시 시도하세요.|Verification failed. Retry.|検証失敗。再試行してください。|验证失败，请重试。|驗證失敗，請重試。|Xác minh thất bại. Hãy thử lại.|Ошибка проверки. Повторите попытку.
+잘못된 ZIP 경로|Invalid ZIP path|ZIP パスが無効です|ZIP 路径无效|ZIP 路徑無效|Đường dẫn ZIP sai|Неверный путь ZIP
+압축 해제|Extracting|展開中|正在解压|正在解壓縮|Đang giải nén|Распаковка
+누락|missing|なし|缺失|缺少|bị thiếu|отсутствует
+9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)|Waiting for 9008 · Power off, hold Volume Up and connect USB (90 s)|9008 待機中 · 電源を切り音量＋を押しながら USB 接続（90 秒）|等待 9008 · 关机后按住音量加键连接 USB（90 秒）|等待 9008 · 關機後按住音量加鍵連接 USB（90 秒）|Chờ 9008 · Tắt máy, giữ tăng âm lượng và cắm USB (90 giây)|Ожидание 9008 · Выключите планшет и подключите USB, удерживая громкость + (90 с)
+다른 USB 기기를 분리하세요.|Disconnect other USB devices.|他の USB 端末を外してください。|请断开其他 USB 设备。|請移除其他 USB 裝置。|Ngắt thiết bị USB khác.|Отключите другие USB-устройства.
+9008 연결됨 · Firehose 로더 전송 중|9008 connected · Sending Firehose loader|9008 接続 · Firehose 送信中|9008 已连接 · 正在发送 Firehose|9008 已連線 · 正在傳送 Firehose|Đã kết nối 9008 · Đang gửi Firehose|9008 подключён · Передача Firehose
+파티션 쓰기 중 · USB 연결을 유지하세요.|Writing partitions. Keep USB connected.|書き込み中。USB を抜かないでください。|正在写入分区，请勿断开 USB。|正在寫入分割區，請勿拔除 USB。|Đang ghi phân vùng. Không rút USB.|Запись разделов. Не отключайте USB.
+파티션 쓰기|Writing partitions|書き込み中|写入分区|寫入分割區|Ghi phân vùng|Запись разделов
+쓰기 실패|Write failed|書き込み失敗|写入失败|寫入失敗|Ghi thất bại|Ошибка записи
+EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그|EDL transfer complete. Check after restart. Log|EDL 転送完了。再起動後に確認してください。ログ|EDL 传输完成。重启后检查。日志|EDL 傳輸完成。重新啟動後確認。記錄|Đã gửi EDL. Kiểm tra sau khi khởi động lại. Nhật ký|Передача EDL завершена. Проверьте после перезагрузки. Журнал
+검증 완료|Verified|検証完了|验证通过|驗證完成|Đã xác minh|Проверено
+없음|None|なし|无|無|Không có|Нет
+Fastboot 전환 요청 완료 · 기기 확인을 눌러 주세요.|Fastboot requested. Select Check device.|Fastboot 要求済み。「端末を確認」を押してください。|已请求 Fastboot。请点击检查设备。|已要求 Fastboot。請按檢查裝置。|Đã yêu cầu Fastboot. Chọn Kiểm tra thiết bị.|Запрошен Fastboot. Нажмите «Проверить устройство».
+처리 중…|Working…|処理中…|处理中…|處理中…|Đang xử lý…|Выполнение…
+중단 ·|Stopped ·|中止 ·|已停止 ·|已停止 ·|Đã dừng ·|Остановлено ·
+전체|All|すべて|全部|全部|Tất cả|Все
+패치만|Patches|パッチ|补丁|修補程式|Bản vá|Патчи
+로컬 ZIP|Local ZIP|ローカル ZIP|本地 ZIP|本機 ZIP|ZIP cục bộ|Локальный ZIP
+분할 파일|Split files|分割ファイル|分卷文件|分割檔|Tệp chia nhỏ|Части ZIP
+미게시|Unpublished|未公開|未发布|未發佈|Chưa phát hành|Не опубликовано
+조회 중|Checking|確認中|查询中|查詢中|Đang kiểm tra|Проверка
+조회 실패|Unavailable|取得失敗|查询失败|查詢失敗|Không truy cập được|Нет доступа
+새로고침|Refresh|更新|刷新|重新整理|Làm mới|Обновить
+로컬 파일 검증|Verify local ZIP|ZIP を検証|验证本地 ZIP|驗證本機 ZIP|Xác minh ZIP|Проверить ZIP
+병합 및 검증|Join & verify|結合して検証|合并并验证|合併並驗證|Ghép và xác minh|Собрать и проверить
+저장 폴더|Package folder|保存先|文件夹|儲存資料夾|Thư mục gói|Папка пакетов
+파일 위치|File location|ファイルの場所|文件位置|檔案位置|Vị trí tệp|Расположение
+설치 조건|Requirements|適用条件|安装条件|安裝條件|Điều kiện|Требования
+기기 연결|Device connection|端末の接続|设备连接|裝置連線|Kết nối thiết bị|Подключение
+해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요.|Add the ZIP to the folder or refresh GitHub.|ZIP を保存先に置くか GitHub を更新してください。|放入 ZIP 或刷新 GitHub 列表。|放入 ZIP 或重新整理 GitHub 清單。|Thêm ZIP hoặc làm mới GitHub.|Добавьте ZIP или обновите список GitHub.
+작업 상태|Activity|処理状況|任务状态|作業狀態|Trạng thái|Состояние
+순정 이미지|Stock image|純正イメージ|原厂镜像|原廠映像|Ảnh hệ thống gốc|Стоковый образ
+승인 필요|Authorize USB|USB 承認待ち|请授权 USB|請授權 USB|Cần cấp quyền USB|Разрешите USB
+미연결|Disconnected|未接続|未连接|未連線|Chưa kết nối|Нет подключения
+로컬 파일|Local files|ローカル|本地文件|本機檔案|Tệp cục bộ|Локальные
+패키지 열기|Open package|パッケージを開く|打开软件包|開啟套件|Mở gói|Открыть пакет
+게시된 호환 패키지가 없습니다.|No compatible releases.|対応パッケージなし|暂无兼容软件包|無相容套件|Không có gói tương thích.|Нет совместимых пакетов.
+작업 대기 중|Ready|待機中|就绪|就緒|Sẵn sàng|Готово
+닫기|Close|閉じる|关闭|關閉|Đóng|Закрыть
+작업 로그|Activity log|作業ログ|操作日志|操作記錄|Nhật ký|Журнал
+목록으로 돌아가기|Back to packages|一覧に戻る|返回列表|返回清單|Quay lại danh sách|К списку
+전체 복사|Copy all|すべてコピー|全部复制|全部複製|Sao chép tất cả|Копировать всё
+기록 지우기|Clear log|ログを消去|清空日志|清除記錄|Xóa nhật ký|Очистить
+Windows 언어 사용|Use Windows language|Windows の言語を使用|使用 Windows 语言|使用 Windows 語言|Dùng ngôn ngữ Windows|Язык Windows
+잠김|Locked|ロック済み|已锁定|已鎖定|Đã khóa|Заблокирован
+잠금 해제됨|Unlocked|ロック解除済み|已解锁|已解鎖|Đã mở khóa|Разблокирован
+SHA-256 불일치|SHA-256 mismatch|SHA-256 不一致|SHA-256 不匹配|SHA-256 不符|SHA-256 không khớp|Несовпадение SHA-256
+Offline|Offline|オフライン|离线|離線|Ngoại tuyến|Не в сети
+KernelSU Next  ·  OTG 수정 커널|KernelSU Next  ·  OTG fix kernel|KernelSU Next  ·  OTG 修正カーネル|KernelSU Next  ·  OTG 修复内核|KernelSU Next  ·  OTG 修復核心|KernelSU Next  ·  Kernel sửa OTG|KernelSU Next  ·  Ядро с фиксом OTG
+One UI 9.0  ·  R9.3 전체 설치|One UI 9.0  ·  R9.3 Full Install|One UI 9.0  ·  R9.3 フルインストール|One UI 9.0  ·  R9.3 完整安装|One UI 9.0  ·  R9.3 完整安裝|One UI 9.0  ·  Cài đặt đầy đủ R9.3|One UI 9.0  ·  Полная установка R9.3
+One UI R7 / R8 EDL 설치 기기 전용 KernelSU 커널 패치입니다. (데이터 유지)|KernelSU kernel patch for One UI R7 / R8 EDL devices only. (Keeps data)|One UI R7 / R8 EDL 導入済み端末専用の KernelSU カーネルパッチです。（データ保持）|仅适用于已通过 EDL 安装 One UI R7 / R8 的设备的 KernelSU 内核补丁。（保留数据）|僅適用於已透過 EDL 安裝 One UI R7 / R8 裝置的 KernelSU 核心修補程式。（保留資料）|Bản vá kernel KernelSU chỉ dành cho thiết bị One UI R7 / R8 EDL. (Giữ dữ liệu)|Патч ядра KernelSU только для устройств с One UI R7 / R8 EDL. (Данные сохраняются)
+One UI 9.0  ·  순정 커널 복원|One UI 9.0  ·  Restore stock kernel|One UI 9.0  ·  純正カーネルに戻す|One UI 9.0  ·  恢复原版内核|One UI 9.0  ·  還原原廠核心|One UI 9.0  ·  Khôi phục kernel gốc|One UI 9.0  ·  Восстановление ядра
+One UI 커널만 복원합니다. Android에서 USB 디버깅을 승인하세요. 수동 9008은 지원하지 않습니다.|Restores the One UI kernel only. Authorize USB debugging in Android. Manual 9008 is not supported.|One UI のカーネルのみ復元します。Android で USB デバッグを許可してください。手動 9008 は非対応です。|仅恢复 One UI 内核。请在 Android 中授权 USB 调试。不支持手动进入 9008。|僅還原 One UI 核心。請在 Android 中授權 USB 偵錯。不支援手動進入 9008。|Chỉ khôi phục kernel One UI. Hãy cấp quyền gỡ lỗi USB trong Android. Không hỗ trợ vào 9008 thủ công.|Восстанавливается только ядро One UI. Разрешите отладку по USB в Android. Ручной вход в 9008 не поддерживается.
+부팅 정보가 일치하는 TB371FC의 A 슬롯만 지원합니다.|Only slot A on a TB371FC with a recognized boot chain is supported.|対応する起動情報を持つ TB371FC のスロット A 専用です。|仅支持启动信息匹配的 TB371FC 的 A 槽位。|僅支援開機資訊相符的 TB371FC 的 A 插槽。|Chỉ hỗ trợ khe A trên TB371FC có chuỗi khởi động khớp.|Поддерживается только слот A на TB371FC с известной цепочкой загрузки.
+수동 9008 연결 확인|Confirm manual 9008 connection|手動 9008 接続の確認|确认手动 9008 连接|確認手動 9008 連線|Xác nhận kết nối 9008 thủ công|Подтвердите подключение 9008
+9008 연결 확인 취소 또는 시간 초과 · 전송하지 않았습니다.|9008 confirmation cancelled or timed out · Nothing was sent.|9008 接続確認がキャンセルまたはタイムアウトしました。転送は行われていません。|已取消或超时，未传输任何内容。|已取消或逾時，未傳輸任何內容。|Đã hủy hoặc hết giờ xác nhận 9008. Chưa truyền dữ liệu.|Подтверждение 9008 отменено или истекло. Данные не переданы.
+9008 드라이버 조회 중|Checking 9008 driver|9008 ドライバーを確認中|正在检查 9008 驱动|正在檢查 9008 驅動程式|Đang kiểm tra trình điều khiển 9008|Проверка драйвера 9008
+상단에서 9008 드라이버 상태를 확인하세요.|Check the 9008 driver status at the top.|上部で 9008 ドライバーの状態を確認してください。|请在顶部查看 9008 驱动状态。|請在頂部查看 9008 驅動程式狀態。|Kiểm tra trạng thái trình điều khiển 9008 ở phía trên.|Проверьте состояние драйвера 9008 в верхней части окна.
+드라이버가 준비되면 다시 동의하고 확인하세요.|Once the driver is ready, accept and confirm again.|ドライバーの準備ができたら、もう一度同意して確認してください。|驱动就绪后，请重新勾选同意并确认。|驅動程式就緒後，請重新勾選同意並確認。|Khi trình điều khiển đã sẵn sàng, hãy đồng ý và xác nhận lại.|После подготовки драйвера снова отметьте согласие и подтвердите действие.
+수동 9008에서는 모델을 자동 확인할 수 없습니다. 다른 기기를 분리하고 TB371FC인지 확인하세요.|The app cannot detect the model in manual 9008 mode. Disconnect other devices and verify that the target is a TB371FC.|手動で 9008 モードに入った場合、機種は自動確認できません。他の端末を外し、対象が TB371FC であることを確認してください。|手动进入 9008 模式时无法自动识别型号。请断开其他设备并确认目标设备是 TB371FC。|手動進入 9008 模式時無法自動辨識型號。請拔除其他裝置並確認目標裝置是 TB371FC。|Không thể tự động nhận diện kiểu máy khi vào chế độ 9008 thủ công. Hãy ngắt các thiết bị khác và xác nhận thiết bị đích là TB371FC.|При ручном входе в режим 9008 модель автоматически не определяется. Отключите другие устройства и убедитесь, что выбранное устройство — TB371FC.
+ADB 응답 시간 초과 또는 명령 실패 · 기기 상태를 확인하세요.|ADB timed out or the command failed · Check the device status.|ADB の応答がタイムアウトしたか、コマンドが失敗しました · 端末の状態を確認してください。|ADB 响应超时或命令失败 · 请检查设备状态。|ADB 回應逾時或指令失敗 · 請檢查裝置狀態。|ADB hết thời gian chờ hoặc lệnh thất bại · Kiểm tra trạng thái thiết bị.|ADB не ответил вовремя или команда завершилась ошибкой · Проверьте состояние устройства.
+ADB 연결과 USB 디버깅 승인을 확인하세요.|Check the ADB connection and confirm that USB debugging is authorized.|ADB 接続と USB デバッグが許可されていることを確認してください。|请检查 ADB 连接，并确认已授权 USB 调试。|請檢查 ADB 連線，並確認已授權 USB 偵錯。|Kiểm tra kết nối ADB và xác nhận đã cấp quyền gỡ lỗi USB.|Проверьте подключение ADB и убедитесь, что отладка по USB разрешена.
+9008 장치가 여러 대입니다. 한 대만 연결하세요.|Multiple 9008 devices detected. Connect only one device.|9008 デバイスが複数見つかりました。1 台だけ接続してください。|检测到多台 9008 设备。请只连接一台。|偵測到多部 9008 裝置。請只連接一部。|Phát hiện nhiều thiết bị 9008. Chỉ kết nối một thiết bị.|Обнаружено несколько устройств 9008. Подключите только одно.
+9008 조회 실패|Cannot detect 9008 devices|9008 デバイスを検出できません|无法检测 9008 设备|無法偵測 9008 裝置|Không thể phát hiện thiết bị 9008|Не удалось обнаружить устройства 9008
+USB 연결 위치를 확인할 수 없습니다. 대상 기기만 같은 포트에 다시 연결하세요.|Cannot identify the USB connection location. Reconnect only the target device to the same port.|USB の接続先を確認できません。対象端末だけを同じポートに接続し直してください。|无法确定 USB 连接位置。请只将目标设备重新连接到同一端口。|無法確認 USB 連接位置。請只將目標裝置重新連接至同一連接埠。|Không thể xác định vị trí kết nối USB. Chỉ kết nối lại thiết bị đích vào cùng cổng.|Не удалось определить расположение USB-подключения. Подключите только целевое устройство к тому же порту.
+USB 연결 위치나 대상 기기가 바뀌었습니다. 처음부터 다시 확인하세요.|The USB connection location or target device changed. Restart the confirmation process.|USB の接続先または対象端末が変わりました。最初から確認し直してください。|USB 连接位置或目标设备已变化。请重新确认。|USB 連接位置或目標裝置已變更。請重新確認。|Vị trí kết nối USB hoặc thiết bị đích đã thay đổi. Hãy xác nhận lại từ đầu.|Изменилось расположение USB-подключения или целевое устройство. Повторите подтверждение с начала.
+Windows에서 9008 포트를 준비 중입니다. USB 연결을 유지하세요.|Windows is preparing the 9008 port. Keep USB connected.|Windows が 9008 ポートを準備しています。USB を抜かないでください。|Windows 正在准备 9008 端口。请保持 USB 连接。|Windows 正在準備 9008 連接埠。請保持 USB 連線。|Windows đang chuẩn bị cổng 9008. Không rút USB.|Windows подготавливает порт 9008. Не отключайте USB.
+Firehose 로더 전송 실패|Firehose loader transfer failed|Firehose ローダーの転送に失敗しました|Firehose 加载程序传输失败|Firehose 載入程式傳輸失敗|Không thể truyền bộ nạp Firehose|Не удалось передать загрузчик Firehose
+Firehose 로더 종료 확인 실패|Cannot verify that the Firehose loader exited|Firehose ローダーの終了を確認できません|无法确认 Firehose 加载程序已退出|無法確認 Firehose 載入程式已結束|Không thể xác nhận bộ nạp Firehose đã thoát|Не удалось подтвердить завершение работы загрузчика Firehose
+Firehose 로더 전송 60초 초과 · 파티션 쓰기를 시작하지 않았습니다.|Firehose loader transfer exceeded 60 seconds · Partition writing did not start.|Firehose ローダーの転送が 60 秒を超えました · パーティションの書き込みは開始されていません。|Firehose 加载程序传输超过 60 秒 · 尚未开始写入分区。|Firehose 載入程式傳輸超過 60 秒 · 尚未開始寫入分割區。|Quá 60 giây truyền bộ nạp Firehose · Chưa bắt đầu ghi phân vùng.|Передача загрузчика Firehose заняла более 60 секунд · Запись разделов не началась.
+Firehose 로더 전송 지연|Firehose loader transfer delayed|Firehose ローダーの転送が遅れています|Firehose 加载程序传输延迟|Firehose 載入程式傳輸延遲|Truyền bộ nạp Firehose bị chậm|Передача загрузчика Firehose задерживается
+파티션 쓰기 진행 재개|Partition writing resumed|パーティションの書き込みを再開しました|分区写入已恢复|分割區寫入已恢復|Đã tiếp tục ghi phân vùng|Запись разделов возобновилась
+파티션 전송 완료 · 도구 종료 대기 중 · USB 연결을 유지하세요.|Partition transfer complete · Waiting for the tool to exit · Keep USB connected.|パーティションの転送完了 · ツールの終了を待機中 · USB を抜かないでください。|分区传输完成 · 正在等待工具退出 · 请保持 USB 连接。|分割區傳輸完成 · 正在等待工具結束 · 請保持 USB 連線。|Đã truyền xong phân vùng · Đang chờ công cụ thoát · Không rút USB.|Передача разделов завершена · Ожидание выхода из утилиты · Не отключайте USB.
+파티션 전송 완료 · 도구 종료|Partition transfer complete · Waiting for the tool to exit ·|パーティションの転送完了 · ツールの終了待ち ·|分区传输完成 · 等待工具退出 ·|分割區傳輸完成 · 等待工具結束 ·|Đã truyền xong phân vùng · Đang chờ công cụ thoát ·|Передача разделов завершена · Ожидание выхода из утилиты ·
+파티션 쓰기 진행 확인 지연|Delay in confirming partition write progress|パーティションの書き込み進捗の確認が遅れています|分区写入进度确认延迟|分割區寫入進度確認延遲|Chậm xác nhận tiến độ ghi phân vùng|Проверка хода записи разделов задерживается
+초 경과 · USB 연결을 유지하세요.| s elapsed · Keep USB connected.| 秒経過 · USB を抜かないでください。| 秒已过 · 请保持 USB 连接。| 秒已過 · 請保持 USB 連線。| giây đã trôi qua · Không rút USB.| с прошло · Не отключайте USB.
+초 대기 중 · USB 연결을 유지하세요.| s elapsed · Keep USB connected.| 秒経過 · USB を抜かないでください。| 秒已过 · 请保持 USB 连接。| 秒已過 · 請保持 USB 連線。| giây đã trôi qua · Không rút USB.| с прошло · Не отключайте USB.
+쓰기 결과를 확인할 수 없습니다 · 로그 확인|Cannot verify the write result · Check the log|書き込み結果を確認できません · ログを確認してください|无法确认写入结果 · 请查看日志|無法確認寫入結果 · 請查看記錄|Không thể xác nhận kết quả ghi · Hãy kiểm tra nhật ký|Не удалось подтвердить результат записи · Проверьте журнал

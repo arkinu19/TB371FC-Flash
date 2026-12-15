@@ -1,0 +1,389 @@
+use super::*;
+use std::time::Instant;
+
+const POLL: Duration = Duration::from_millis(200);
+const STALL: Duration = Duration::from_secs(60);
+const LOADER_NOTICE: Duration = Duration::from_secs(15);
+const WRITE_NOTICE: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Lines(Vec<u8>);
+
+impl Lines {
+    fn push(&mut self, bytes: &[u8], mut line: impl FnMut(&str)) {
+        let mut pieces = bytes.split(|&b| b == b'\n' || b == b'\r').peekable();
+        while let Some(piece) = pieces.next() {
+            self.0.extend_from_slice(piece);
+            if pieces.peek().is_some() {
+                self.finish(&mut line);
+            }
+        }
+    }
+
+    fn finish(&mut self, mut line: impl FnMut(&str)) {
+        if !self.0.is_empty() {
+            line(&String::from_utf8_lossy(&self.0));
+            self.0.clear();
+        }
+    }
+
+    fn read(
+        &mut self,
+        file: &mut File,
+        final_read: bool,
+        mut line: impl FnMut(&str),
+    ) -> io::Result<()> {
+        let mut bytes = [0; 8192];
+        // Bound each live poll so that a busy log cannot delay checking the process.
+        let chunks = if final_read { usize::MAX } else { 16 };
+        for _ in 0..chunks {
+            match file.read(&mut bytes) {
+                Ok(0) => break,
+                Ok(count) => self.push(&bytes[..count], &mut line),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        if final_read {
+            self.finish(line);
+        }
+        Ok(())
+    }
+}
+
+fn body(line: &str) -> String {
+    line.get(8..)
+        .and_then(|rest| rest.strip_prefix(": "))
+        .unwrap_or(line)
+        .trim()
+        .to_ascii_lowercase()
+}
+
+fn host_error(body: &str) -> bool {
+    [
+        "error:",
+        "error!",
+        "error,",
+        "{error:",
+        "fatal:",
+        "failed to open com port",
+    ]
+    .iter()
+    .any(|prefix| body.starts_with(prefix))
+}
+
+pub fn sahara(c: &mut Command, tx: &Tx) -> Result<()> {
+    run_loader(c, tx, STALL)
+}
+
+fn run_loader(c: &mut Command, tx: &Tx, limit: Duration) -> Result<()> {
+    let log = tempfile::NamedTempFile::new()?;
+    let mut input = log.reopen()?;
+    let mut child = c
+        .stdout(log.as_file().try_clone()?)
+        .stderr(log.as_file().try_clone()?)
+        .spawn()?;
+    let started = Instant::now();
+    let mut notice = LOADER_NOTICE;
+    let mut lines = Lines::default();
+    let mut failure = false;
+    let mut inspect = |line: &str| {
+        let message = body(line);
+        failure |= host_error(&message)
+            || message.contains("sahara protocol error")
+            || message.contains("using sahara protocol failed");
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                lines.read(&mut input, true, &mut inspect)?;
+                if !status.success() || failure {
+                    return Err(format!("Firehose 로더 전송 실패 ({status})").into());
+                }
+                return Ok(());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                child.wait()?;
+                return Err(format!("Firehose 로더 종료 확인 실패 · {error}").into());
+            }
+        }
+        let elapsed = started.elapsed();
+        if elapsed >= limit {
+            // If the process exited just before kill(), wait() still collects its status.
+            let _ = child.kill();
+            child.wait()?;
+            return Err("Firehose 로더 전송 60초 초과 · 파티션 쓰기를 시작하지 않았습니다.".into());
+        }
+        if elapsed >= notice {
+            note(
+                tx,
+                0.05,
+                format!(
+                    "Firehose 로더 전송 지연 · {}초 경과 · USB 연결을 유지하세요.",
+                    elapsed.as_secs()
+                ),
+            );
+            notice += LOADER_NOTICE;
+        }
+        let _ = lines.read(&mut input, false, &mut inspect);
+        thread::sleep(POLL.min(limit.saturating_sub(started.elapsed())));
+    }
+}
+
+fn write_percent(body: &str) -> Option<f32> {
+    let value: f32 = body
+        .strip_prefix("info: {percent files transferred")?
+        .split_once('%')?
+        .0
+        .trim()
+        .parse()
+        .ok()?;
+    (0.0..=100.0).contains(&value).then_some(value)
+}
+
+#[derive(Default)]
+struct WriteState {
+    percent: Option<f32>,
+    last_progress: Duration,
+    last_notice: Option<Duration>,
+    failure: bool,
+    finished: bool,
+}
+
+impl WriteState {
+    fn fraction(&self) -> f32 {
+        0.1 + 0.89 * self.percent.unwrap_or_default() / 100.
+    }
+
+    fn line(&mut self, line: &str, elapsed: Duration, tx: &Tx) {
+        let body = body(line);
+        self.failure |= host_error(&body)
+            || body.starts_with("got a nak. target *did not* like")
+            || body.starts_with("info: got a nak. target *did not* like");
+        let complete = body == "info: {all finished successfully}" && !self.finished;
+        self.finished |= complete;
+        let progress = write_percent(&body)
+            .filter(|&percent| self.percent.is_none_or(|previous| percent > previous));
+        if let Some(percent) = progress {
+            self.percent = Some(percent);
+        }
+        if complete || progress.is_some() {
+            self.last_progress = elapsed;
+            let resumed = self.last_notice.take().is_some();
+            if let Some(percent) = progress {
+                let message = if resumed {
+                    format!("파티션 쓰기 진행 재개 · {percent:.2}%")
+                } else {
+                    format!("파티션 쓰기 · {percent:.2}%")
+                };
+                note(tx, self.fraction(), message);
+            } else {
+                note(
+                    tx,
+                    self.fraction(),
+                    "파티션 전송 완료 · 도구 종료 대기 중 · USB 연결을 유지하세요.",
+                );
+            }
+        }
+    }
+
+    fn check_stall(&mut self, elapsed: Duration, tx: &Tx) {
+        let idle = elapsed.saturating_sub(self.last_progress);
+        if idle >= STALL
+            && self
+                .last_notice
+                .is_none_or(|last| elapsed.saturating_sub(last) >= WRITE_NOTICE)
+        {
+            self.last_notice = Some(elapsed);
+            let message = if self.finished {
+                format!(
+                    "파티션 전송 완료 · 도구 종료 {}초 대기 중 · USB 연결을 유지하세요.",
+                    idle.as_secs()
+                )
+            } else {
+                format!(
+                    "파티션 쓰기 진행 확인 지연 · {}초 경과 · USB 연결을 유지하세요.",
+                    idle.as_secs()
+                )
+            };
+            note(tx, self.fraction(), message);
+        }
+    }
+}
+
+pub fn write(c: &mut Command, log: &Path, tx: &Tx) -> Result<()> {
+    let output = File::create_new(log)?;
+    // The reader needs its own file cursor so it cannot move the child's output cursor.
+    let mut input = File::open(log)?;
+    let mut child = c.stdout(output.try_clone()?).stderr(output).spawn()?;
+    let started = Instant::now();
+    let mut lines = Lines::default();
+    let mut state = WriteState::default();
+    loop {
+        // Polling and log errors may be temporary. Keep the write in progress until
+        // the child has exited, even if we saw a failure message or no progress.
+        let status = child.try_wait().ok().flatten();
+        let elapsed = started.elapsed();
+        let read = lines.read(&mut input, status.is_some(), |line| {
+            state.line(line, elapsed, tx);
+        });
+        if let Some(status) = status {
+            if !status.success() || state.failure {
+                return Err(format!("쓰기 실패 ({status}) · {}", log.display()).into());
+            }
+            if read.is_err() || !state.finished {
+                return Err(format!(
+                    "쓰기 결과를 확인할 수 없습니다 · 로그 확인 · {}",
+                    log.display()
+                )
+                .into());
+            }
+            return Ok(());
+        }
+        state.check_stall(elapsed, tx);
+        thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simulate_loader_timeout_and_write_exit() {
+        let temp = tempfile::tempdir().unwrap();
+        let (tx, _) = mpsc::channel();
+        let mut loader = ps();
+        loader.arg("Start-Sleep -Seconds 10");
+        let now = Instant::now();
+        let err = run_loader(&mut loader, &tx, Duration::from_millis(400)).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("파티션 쓰기를 시작하지 않았습니다"));
+        assert!(now.elapsed() < Duration::from_secs(8));
+        for (i,(line,ok)) in [
+            ("Write-Output '12:34:56: INFO: {All Finished Successfully}'",true),
+            ("Write-Output '12:34:56: INFO: {percent files transferred 100.00%}'",false),
+            ("Write-Output '12:34:56: INFO: {All Finished Successfully}'; exit 2",false),
+            ("Write-Output '12:34:56: ERROR: Failed'; Write-Output '12:34:56: INFO: {All Finished Successfully}'",false)
+        ].iter().enumerate(){
+            let path=temp.path().join(format!("mock-{i}.log"));
+            assert_eq!(write(ps().arg(line),&path,&tx).is_ok(),*ok,"case {i}");
+            assert!(path.metadata().unwrap().len()>0);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires saved logs from successful transfers"]
+    fn replay_local_finished_logs_if_supplied() {
+        let folder =
+            std::env::var_os("TB371FC_QA_SUCCESS_LOGS").expect("Set TB371FC_QA_SUCCESS_LOGS");
+        let (tx, _) = mpsc::channel();
+        let mut count = 0;
+        for item in fs::read_dir(folder).unwrap() {
+            let path = item.unwrap().path();
+            if !path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("flash-")
+                || path.extension().is_none_or(|s| s != "log")
+            {
+                continue;
+            }
+            let mut state = WriteState::default();
+            Lines::default()
+                .read(&mut File::open(path).unwrap(), true, |line| {
+                    state.line(line, Duration::ZERO, &tx)
+                })
+                .unwrap();
+            assert!(state.finished && !state.failure && state.percent == Some(100.));
+            count += 1;
+        }
+        println!("Replayed {count} successful transfer logs");
+        assert!(count > 0);
+    }
+
+    #[test]
+    fn reconstructs_split_lines_and_flushes_unterminated_tail() {
+        let mut lines = Lines::default();
+        let mut output = Vec::new();
+        lines.push(b"INFO: {percent files trans", |line| {
+            output.push(line.to_owned())
+        });
+        assert!(output.is_empty());
+        lines.push(b"ferred  99.93%}\r\ninfo: done", |line| {
+            output.push(line.to_owned())
+        });
+        assert_eq!(output, ["INFO: {percent files transferred  99.93%}"]);
+        lines.finish(|line| output.push(line.to_owned()));
+        assert_eq!(
+            output,
+            ["INFO: {percent files transferred  99.93%}", "info: done"]
+        );
+    }
+
+    #[test]
+    fn stall_notices_repeat_and_fractional_progress_recovers() {
+        let (tx, rx) = mpsc::channel();
+        let mut state = WriteState::default();
+        let seconds = Duration::from_secs;
+        state.line(
+            "12:00:00: INFO: {percent files transferred  52.03%}",
+            seconds(1),
+            &tx,
+        );
+        assert!(rx.try_recv().unwrap().1.contains("52.03%"));
+        state.line(
+            "12:00:00: INFO: {percent files transferred  52.03%}",
+            seconds(30),
+            &tx,
+        );
+        state.check_stall(seconds(60), &tx);
+        assert!(rx.try_recv().is_err());
+        state.check_stall(seconds(61), &tx);
+        assert!(rx.try_recv().unwrap().1.contains("60초"));
+        state.check_stall(seconds(90), &tx);
+        assert!(rx.try_recv().is_err());
+        state.check_stall(seconds(91), &tx);
+        assert!(rx.try_recv().unwrap().1.contains("90초"));
+        state.line(
+            "12:00:00: INFO: {percent files transferred  52.04%}",
+            seconds(92),
+            &tx,
+        );
+        assert!(rx.try_recv().unwrap().1.contains("진행 재개 · 52.04%"));
+        state.check_stall(seconds(151), &tx);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn target_chatter_is_distinct_from_a_host_error_and_success_marker() {
+        let (tx, _) = mpsc::channel();
+        let mut state = WriteState::default();
+        let t = Duration::ZERO;
+        state.line(
+            "12:00:00: INFO: TARGET SAID: 'ERROR: Trying to free an already freed buffer 0'",
+            t,
+            &tx,
+        );
+        state.line(
+            "Target returned NAK for your <configure> but it does not seem to be an error.",
+            t,
+            &tx,
+        );
+        state.line(
+            "12:00:00: INFO: {percent files transferred 100.00%}",
+            t,
+            &tx,
+        );
+        assert!(!state.failure);
+        assert!(!state.finished);
+        state.line("12:00:00: {ERROR: Could not open port}", t, &tx);
+        state.line("12:00:00: INFO: {All Finished Successfully}", t, &tx);
+        assert!(state.failure);
+        assert!(state.finished);
+    }
+}

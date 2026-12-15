@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "device": "TB371FC",
+  "packages": [
+    {
+      "file": "TB371FC_OneUI9.0_R5_EDL_Relock.zip",
+      "size": 5968418349,
+      "root": "tb371fc-edl-r5",
+      "parts": [
+        "210f8c00ad6ce21cca70b9da8236634ace68c4f7f1511f3991af03dd783f01df",
+        "d22e3999092ce46fc211653e614724d686e74af2dd18e7f572cd9c6d38705ac1",
+        "9ab2b795a89b8ee369c400943046ec65ab592de9c437c68124f48c97742b30b7",
+        "c0dc60f1e70f683ea7be5cff948a77417fa8658417809278e55f0c15949794b1",
+        "684fa15d758898e51e6ed75426c108ecc4e84560a8b798fde57714cf1d03e25d",
+        "a13ba46f6a7e4482809cf3b04d9605ce646613e68ee7a6f16ce31dd5b50b4b75"
+      ],
+      "kind": "oneui_r5_full",
+      "model": "TB371FC",
+      "title": "One UI 9.0  ·  R5 전체 설치",
+      "titles": {
+        "ko": "One UI 9.0  ·  R5 전체 설치"
+      }
+    },
+    {
+      "file": "TB371FC_ZUI_16.0.474_Stock_Restore_EDL.zip",
+      "size": 5589937182,
+      "root": "tb371fc-zui-160474-stock-restore",
+      "parts": [
+        "0ebab296d0d6738555ed7c81dca44da4c11ab7712acd874f99dd329ea7cf1634",
+        "df8dbcb4c4f54f1f9038d76bbad5240ff64e76b832df967674da66caf5ba96e6",
+        "560684122ad3fb7144b0c89649015a5d26adb12a0f4414df40edeec20ba39611",
+        "60b436a27d79fcd0127a8813067ab49bc6acf6732626863e1f40d6f4e4661fed",
+        "8f6ec858b520aae9beb311ffd064c00368144142c631d025b9c54145fe8d589e",
+        "4b944a430ef34d15f1be725035fbb697c0b3d40fc3f8138ebedf5d8188c66ed5"
+      ],
+      "kind": "zui_full",
+      "model": "TB371FC",
+      "title": "ZUI 16.0.474  ·  순정 복원",
+      "titles": {
+        "ko": "ZUI 16.0.474  ·  순정 복원"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9.0_R7_EDL_Patch.zip",
+      "size": 6178567385,
+      "root": "tb371fc-r7-edl-patch",
+      "parts": [
+        "432f849ca630bbb84f956da76cd2cae8bb98ec6ec9fdc9ec59cb3c8585f74b42",
+        "c99ca49846431296de0d1289561e6e879a47ed8f35155721b1646ff9e0d6bfde",
+        "b942dd9012693a460f57fddf44298ccca4801f14c47b83c7472e0ab1bd0edb89",
+        "117a2aea1d416a256e02193620f73fb21d2fbb75ac91f050a0e74a803c2f94f2",
+        "53f9c6ee2fc3d0018ed7945f4a4b62f8f1f6583f7c5725df75e7a00052d95b95",
+        "f990220da3f311c5e384f6426b02caed13e3413dd36344b0c9cca237ed96cb85"
+      ],
+      "kind": "r7_update",
+      "model": "TB371FC",
+      "title": "R5 / R6 → R7  ·  통합 패치",
+      "titles": {
+        "ko": "R5 / R6 → R7  ·  통합 패치"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9.0_R5_to_R7_Delta_Patch.zip",
+      "size": 164417333,
+      "root": "tb371fc-r5-to-r7-delta",
+      "parts": [
+        "91f519538f773b228fecaf05199aaf63d0de386dbac310090238c3084bc3bf3c"
+      ],
+      "kind": "r7_delta",
+      "model": "TB371FC",
+      "title": "R5 → R7  ·  델타 패치",
+      "titles": {
+        "ko": "R5 → R7  ·  델타 패치"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9.0_R5_to_R6_Patch.zip",
+      "size": 5870127512,
+      "root": "tb371fc-r5-to-r6-patch",
+      "parts": [
+        "61e66b73575cfdca3a33082ca1f9d2a39e4bf9cce51927b48c5b6958e8f3a286",
+        "a94523aa47d0e2bba6ef3938434dab2331bf172ef882b3e3d001f7af3c8e4709",
+        "d74e00bb3fc411905d9473927779e3d0717e6365912b1cc7ac61f2d18f760f42",
+        "37c785c0d4efc2a70d9c5fdb501b9c2b94aa43c6df1132d061abd1971413565b",
+        "f071c7a73483cb126d6289d08677fb4f3ab35a8edd5f6a885efb4c3aaf794e34",
+        "2044f091d40467fa41e9f84c23d99e67a9cc3db063602d3f61c263ea558a04b6"
+      ],
+      "kind": "r6_update",
+      "model": "TB371FC",
+      "title": "R5 → R6  ·  통합 패치",
+      "titles": {
+        "ko": "R5 → R6  ·  통합 패치"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9.0_R5_to_R6_Delta_Patch.zip",
+      "size": 126545036,
+      "root": "tb371fc-r5-to-r6-delta",
+      "parts": [
+        "8cfea9c37eb692a2296c41a7ddf80949bd5303c324dc210afe584d07737029d2"
+      ],
+      "kind": "r6_delta",
+      "model": "TB371FC",
+      "title": "R5 → R6  ·  델타 패치",
+      "titles": {
+        "ko": "R5 → R6  ·  델타 패치"
+      }
+    },
+    {
+      "file": "TB371FC_KernelSU_Next_OTG_Fix_EDL_Patch.zip",
+      "size": 40199079,
+      "root": "tb371fc-ksu-edl-patcher",
+      "parts": [
+        "21069389483b428d656843455dedd2015e4257c3279406a4b8561a9a7ed84007"
+      ],
+      "kind": "kernel_su",
+      "model": "TB371FC",
+      "title": "KernelSU Next  ·  OTG fix kernel",
+      "titles": {
+        "ko": "KernelSU Next  ·  OTG 수정 커널",
+        "en": "KernelSU Next  ·  OTG fix kernel",
+        "ja": "KernelSU Next  ·  OTG 修正カーネル",
+        "zh-CN": "KernelSU Next  ·  OTG 修复内核",
+        "zh-TW": "KernelSU Next  ·  OTG 修復核心",
+        "vi": "KernelSU Next  ·  Kernel sửa OTG",
+        "ru": "KernelSU Next  ·  Ядро с фиксом OTG"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9.0_R9.3_EDL_Full.zip",
+      "size": 6014591800,
+      "root": "tb371fc-edl-r93",
+      "parts": [
+        "389721fe07d4ab58b0de4af0fd4f4e38b672facb3fe2fb88aaeb5bfdc0c27473",
+        "26da2ae22779129eb2f2b8865b0c8a3f00c085a5d0b1af1db33611446d6ef4d7",
+        "cbdcf1754afb21ab771f28577bcf927125e4d297dc10ea0c775208837984efa6",
+        "4589900fb01acd7bc0ba0ea8b5ab8c4bb07f9884e45e14f397dbe244daaa01f3",
+        "32c40c385dad086c2119c1ebd8453c68f6eee4a9436d1bd9b02d12d224f5f416",
+        "adc68a2708decc9bb1f3d6f6d2cbf960f22f4f6c82bab1097ae8b08fa3bb490f"
+      ],
+      "kind": "oneui_full",
+      "model": "TB371FC",
+      "title": "One UI 9.0  ·  R9.3 Full Install",
+      "titles": {
+        "ko": "One UI 9.0  ·  R9.3 전체 설치",
+        "en": "One UI 9.0  ·  R9.3 Full Install",
+        "ja": "One UI 9.0  ·  R9.3 フルインストール",
+        "zh-CN": "One UI 9.0  ·  R9.3 完整安装",
+        "zh-TW": "One UI 9.0  ·  R9.3 完整安裝",
+        "vi": "One UI 9.0  ·  Cài đặt đầy đủ R9.3",
+        "ru": "One UI 9.0  ·  Полная установка R9.3"
+      }
+    },
+    {
+      "file": "TB371FC_OneUI9_Stock_Kernel_Restore_EDL.zip",
+      "size": 18283508,
+      "root": "tb371fc-oneui9-stock-kernel-restore",
+      "parts": [
+        "ac18c32f9e89a45c02c7673c385bbe6761fd51761789d45e172f3743222cdd82"
+      ],
+      "kind": "stock_kernel",
+      "model": "TB371FC",
+      "title": "One UI 9.0  ·  Restore stock kernel",
+      "titles": {
+        "ko": "One UI 9.0  ·  순정 커널 복원",
+        "en": "One UI 9.0  ·  Restore stock kernel",
+        "ja": "One UI 9.0  ·  純正カーネルに戻す",
+        "zh-CN": "One UI 9.0  ·  恢复原版内核",
+        "zh-TW": "One UI 9.0  ·  還原原廠核心",
+        "vi": "One UI 9.0  ·  Khôi phục kernel gốc",
+        "ru": "One UI 9.0  ·  Восстановление ядра"
+      }
+    }
+  ]
+}

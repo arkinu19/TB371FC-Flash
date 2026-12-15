@@ -1,0 +1,55 @@
+# TB371FC Flash
+
+Lenovo **TB371FC** 전용 Windows x64 펌웨어 플래셔입니다. Rust와 egui로 만들었습니다.
+
+[Windows용 ZIP 다운로드](https://github.com/arkinu19/TB371FC-Flash/releases/latest/download/TB371FC-Flash-Windows-x64.zip) · [릴리스 및 SHA-256](https://github.com/arkinu19/TB371FC-Flash/releases/latest) · [펌웨어 저장소](https://github.com/arkinu19/TB371FC-OneUI9)
+
+> **설치 전에 데이터를 백업하세요.** 전체 설치, 순정 복원, 부트로더 잠금 변경은 데이터를 지울 수 있습니다. 수동 9008 모드에서는 모델을 자동 판별할 수 없습니다. 다른 Android 기기를 분리하고 대상이 TB371FC인지 직접 확인하세요.
+
+![Flash 탭 미리보기](docs/flash.png)
+
+## 시작하기
+
+1. [릴리스](https://github.com/arkinu19/TB371FC-Flash/releases/latest)에서 **TB371FC-Flash-Windows-x64.zip**을 받아 쓰기 가능한 새 폴더에 압축을 풉니다.
+2. `tools`와 `driver` 폴더를 실행 파일 옆에 둔 상태로 `TB371FC-Flash.exe`를 실행합니다. 9008 드라이버가 없으면 상단 설치 버튼을 누르고 Windows 관리자 권한 요청을 확인합니다.
+3. **Flash** 탭에서 현재 기기에 맞는 패키지와 설치 조건을 확인합니다. 다운로드와 SHA-256 검증만 먼저 실행할 수 있습니다. GitHub에 파일이 없는 항목은 일치하는 로컬 ZIP이나 분할 파일이 필요합니다.
+4. 설치할 때는 안내와 데이터 삭제 가능성을 확인하고 `TB371FC`를 입력합니다. ADB 전환 시 같은 USB 포트를 유지하세요. 수동 9008 연결은 감지된 COM 포트를 30초 안에 확인해야 합니다.
+5. 쓰기 중에는 USB를 분리하거나 앱을 강제 종료하지 마세요. 완료 후 태블릿이 부팅되는지 확인합니다. 결과가 불분명하면 재시도 전에 저장 폴더의 `flash-*.log`를 확인하세요.
+
+### 연결과 전송
+
+| 단계 | 동작 |
+| --- | --- |
+| ADB, Fastboot, 9008 | 약 1초마다 상태 조회. 잠금 변경 중에는 자동 조회를 일시 중지 |
+| ADB에서 EDL로 전환 | USB 위치를 대조하고 여러 기기나 포트 불일치가 확인되면 중단 |
+| 9008 연결 | 최대 90초 대기. 일시적인 Windows 장치 인식 오류는 다시 확인 |
+| Sahara 로더 전송 | 60초 초과 시 파티션 쓰기 전에 중단 |
+| 파티션 쓰기 | 60초 동안 진행률이 오르지 않으면 경고하고 이후 30초마다 안내. 자동 강제 종료 없음 |
+
+같은 포트에 다른 기기를 바꿔 꽂는 경우까지 구분할 수는 없습니다. 순정 커널 복원은 ADB 승인과 부팅 정보 검증이 필요합니다. 부트로더를 다시 잠그기 전에 설치된 펌웨어가 잠금 상태에서 부팅할 수 있는지 확인하세요.
+
+## 펌웨어와 소스
+
+이 저장소는 플래셔 소스와 Windows 릴리스를 관리합니다. 앱은 기존 [펌웨어 카탈로그](https://github.com/arkinu19/TB371FC-OneUI9/tree/main/flasher)와 해당 저장소의 일반 릴리스를 시작 시와 90초마다 조회합니다. ROM 이미지, 개인별 `sn.img`, 사용자 설정과 로그는 소스에 포함하지 않습니다.
+
+### Windows에서 빌드
+
+Windows x64, Rust MSVC 도구 모음, MSVC C++ 빌드 도구와 Windows SDK가 필요합니다. v1.0.0은 Rust 1.100.1로 검증했습니다.
+
+```powershell
+git clone https://github.com/arkinu19/TB371FC-Flash.git
+Set-Location TB371FC-Flash
+cargo test --locked
+cargo build --release --locked
+.\target\release\TB371FC-Flash.exe --ui-smoke
+```
+
+`--ui-smoke`는 기기 명령을 보내지 않고 UI를 열었다가 닫습니다. 일반 사용 시에는 **같은 버전**의 Windows ZIP에서 `tools`와 `driver` 폴더를 빌드한 EXE 옆에 복사하세요. 앱은 펌웨어 ZIP에서 Windows 실행 파일을 가져오지 않으며 플래싱에 사용하는 로더와 도구의 해시를 검사합니다.
+
+기본 테스트는 별도 ROM 없이 실행됩니다. 실제 펌웨어 ZIP, 성공 로그, USB 장치 또는 Windows 드라이버 상태가 필요한 검사는 선택 항목입니다. [검증 방법과 포함 파일](docs/verification.md)을 참고하세요.
+
+## English
+
+**TB371FC Flash** is a Windows x64 firmware utility for the Lenovo TB371FC. Download the [Windows package](https://github.com/arkinu19/TB371FC-Flash/releases/latest/download/TB371FC-Flash-Windows-x64.zip), extract the entire archive, and keep the tools and driver directories beside the executable. Firmware is fetched from [TB371FC-OneUI9](https://github.com/arkinu19/TB371FC-OneUI9).
+
+Back up your data and disconnect other Android devices. Manual EDL cannot identify the model. Confirm the COM port and keep USB connected during writing. A stall warning does not terminate a write. Check the tablet after transfer. The v1.0.0 release was tested on Windows without writing firmware to a physical tablet.

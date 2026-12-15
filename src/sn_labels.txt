@@ -1,0 +1,23 @@
+Lenovo 계정으로 로그인하고 Lenovo平板을 선택하세요. 이 기기의 SN과 이메일을 입력하고 인증 후 신청하세요.|Sign in to Lenovo, select Lenovo平板 and apply with this tablet’s SN, your email and verification code.|Lenovo にログインし Lenovo平板 を選択。この端末の SN、メール、認証コードで申請します。|登录联想账号，选择 Lenovo平板，填写本机序列号、邮箱和验证码后提交申请。|登入聯想帳號，選擇 Lenovo平板，填寫本機序號、電子郵件和驗證碼後送出。|Đăng nhập Lenovo, chọn Lenovo平板. Nhập SN của máy, email và mã xác minh để gửi yêu cầu.|Войдите в Lenovo, выберите Lenovo平板. Укажите SN планшета, почту и код проверки.
+발급된 메일의 sn.img를 저장해 선택하세요.|Save and select sn.img from Lenovo’s email.|受信した sn.img を保存して選択します。|保存并选择联想邮件中的 sn.img。|儲存並選擇聯想信件中的 sn.img。|Lưu và chọn sn.img do Lenovo gửi qua email.|Сохраните и выберите sn.img из письма Lenovo.
+sn.img 선택|Choose sn.img|sn.img を選択|选择 sn.img|選擇 sn.img|Chọn sn.img|Выбрать sn.img
+선택됨 · 기기 검증 전|Selected · not verified|選択済み・検証前|已选择 · 待设备验证|已選取 · 待裝置驗證|Đã chọn · chưa xác thực|Выбран · не проверен
+승인 여부는 기기에서 확인합니다.|Only the tablet can validate this file.|承認の可否は端末が判断します。|由设备验证授权文件。|由裝置驗證授權檔案。|Chỉ máy tính bảng mới xác nhận được tệp.|Файл проверяет планшет.
+선택 안 됨|No file selected|未選択|未选择|未選取|Chưa chọn tệp|Файл не выбран
+먼저 백업하세요. 언락 시 모든 데이터가 삭제되고 보증·업데이트가 제한됩니다.|Back up first. Unlocking erases all data and affects warranty and updates.|事前にバックアップしてください。全データが消去され、保証と更新に影響します。|请先备份。解锁会清除所有数据，并影响保修和系统更新。|請先備份。解鎖會清除所有資料，並影響保固與系統更新。|Hãy sao lưu trước. Mở khóa sẽ xóa dữ liệu và ảnh hưởng bảo hành, cập nhật.|Сделайте копию. Все данные будут удалены. Возможна потеря гарантии и обновлений.
+파일 확인 실패 · 로컬 sn.img를 다시 선택하세요.|Check the local sn.img and select it again.|ローカルの sn.img を再選択してください。|检查并重新选择本地 sn.img。|請檢查並重新選取本機 sn.img。|Kiểm tra rồi chọn lại sn.img trên máy.|Выберите локальный sn.img заново.
+같은 Fastboot 기기 한 대만 연결하세요.|Connect only the same Fastboot tablet.|同じ Fastboot 端末 1 台だけ接続してください。|请仅连接同一台 Fastboot 设备。|請僅連接同一台 Fastboot 裝置。|Chỉ kết nối một máy Fastboot ban đầu.|Подключите только тот же планшет в Fastboot.
+모델 불일치 또는 확인 실패 · TB371FC 전용|Model mismatch or unavailable · TB371FC only|機種不明または不一致・TB371FC 専用|型号不符或未知 · 仅支持 TB371FC|型號不符或未知 · 僅適用於 TB371FC|Không xác nhận được mẫu máy TB371FC.|Не подтверждена модель TB371FC.
+잠긴 상태를 확인할 수 없어 중단했습니다.|Could not confirm a locked bootloader. Stopped.|ロック状態を確認できず中止しました。|未确认引导加载程序已锁定，已停止。|未確認開機載入程式已鎖定，已停止。|Không xác nhận được trạng thái khóa. Đã dừng.|Блокировка не подтверждена. Остановлено.
+OEM 잠금 해제 허용을 확인할 수 없어 중단했습니다.|OEM unlock permission not confirmed. Stopped.|OEM ロック解除の許可を確認できず中止しました。|未确认 OEM 解锁权限，已停止。|未確認 OEM 解鎖權限，已停止。|Chưa xác nhận quyền mở khóa OEM. Đã dừng.|Разрешение OEM не подтверждено. Остановлено.
+sn.img 전송 미확인 · 언락 요청을 보내지 않았습니다.|sn.img transfer not confirmed. No unlock request sent.|sn.img の転送未確認。解除要求は送信していません。|未确认 sn.img 传输成功，未发送解锁请求。|未確認 sn.img 傳輸成功，未傳送解鎖請求。|Chưa xác nhận gửi sn.img. Chưa yêu cầu mở khóa.|Передача sn.img не подтверждена. Запрос не отправлен.
+언락 결과 불명 · 다시 실행하기 전에 기기 잠금 상태를 확인하세요.|Result unknown. Check lock status before retrying.|結果不明。再試行前にロック状態を確認してください。|解锁结果未知，请先确认设备锁定状态。|解鎖結果未知，請先確認裝置鎖定狀態。|Chưa rõ kết quả. Kiểm tra trạng thái trước khi thử lại.|Результат неизвестен. Сначала проверьте состояние.
+언락 요청 접수 · 기기 안내에 따르고 재부팅 후 잠금 상태를 확인하세요.|Request accepted. Follow the tablet and verify after reboot.|要求を受理。端末の案内に従い、再起動後に確認してください。|设备已接收请求，请按提示操作并在重启后确认状态。|裝置已接收請求，請依指示操作並在重新啟動後確認狀態。|Đã nhận yêu cầu. Làm theo máy rồi kiểm tra sau khi khởi động lại.|Запрос принят. Следуйте указаниям, проверьте статус после перезагрузки.
+선택 후 파일이 변경되었습니다. 다시 선택하세요.|The file changed. Select it again.|ファイルが変更されました。再選択してください。|文件已更改，请重新选择。|檔案已變更，請重新選取。|Tệp đã đổi. Hãy chọn lại.|Файл изменился. Выберите заново.
+연결됨|Connected|接続済み|已连接|已連線|Đã kết nối|Подключено
+기기와 OEM 허용 확인 중|Checking device and OEM permission|端末と OEM 許可を確認中|正在检查设备和 OEM 权限|正在檢查裝置和 OEM 權限|Đang kiểm tra máy và quyền OEM|Проверка устройства и OEM
+sn.img 기기로 전송 중|Sending sn.img to the tablet|端末に sn.img を転送中|正在向设备发送 sn.img|正在傳送 sn.img 至裝置|Đang gửi sn.img đến máy|Передача sn.img на планшет
+언락 요청 중 · 태블릿을 확인하세요.|Requesting unlock · check tablet|解除を要求中・端末を確認|正在请求解锁，请查看平板|正在要求解鎖，請查看平板|Yêu cầu mở khóa · kiểm tra máy|Запрос разблокировки · проверьте планшет
+파일을 다시 선택하세요.|Reselect sn.img|再選択してください。|请重新选择|請重新選取|Chọn lại tệp|Выберите заново
+여러 대 연결됨|Multiple devices|複数の端末|多台设备|多台裝置|Nhiều thiết bị|Несколько устройств
+발급 가능 여부와 보증 조건은 Lenovo 정책을 확인하세요.|Issuance and warranty depend on Lenovo’s policy.|発行可否や保証は Lenovo のポリシーをご確認ください。|能否签发和保修以联想政策为准。|核發資格與保固依聯想政策為準。|Lenovo quyết định việc cấp tệp và bảo hành.|Доступность и гарантия зависят от правил Lenovo.
