@@ -19,6 +19,25 @@ fn size(n: u64) -> String {
         format!("{:.1} MiB", n as f64 / 1048576.)
     }
 }
+// Measure the localized title, including its build number, before drawing it.
+fn title_size(ui: &Ui, item: &Entry<'_>, width: f32, preferred: f32) -> f32 {
+    let mut size = preferred;
+    while size > 10.5 {
+        let font = FontId::new(size, egui::FontFamily::Name("heading".into()));
+        if ui
+            .painter()
+            .layout_no_wrap(item.title.clone(), font, TEXT)
+            .size()
+            .x
+            + 1.0
+            <= width
+        {
+            break;
+        }
+        size -= 0.5;
+    }
+    size
+}
 fn source_action(src: &str) -> Option<&'static str> {
     match src {
         "로컬 ZIP" => Some("로컬 파일 검증"),
@@ -299,19 +318,34 @@ impl App {
             } else {
                 SOFT
             };
-            let bytes = size(item.bytes);
-            let sz = u.painter().text(
-                pos2(b.right() - s.pad * 0.65, b.center().y),
-                Align2::RIGHT_CENTER,
-                &bytes,
-                FontId::proportional(s.body - 1.),
-                meta,
-            );
+            let right = b.right() - s.pad * 0.65;
+            let reserve_title = item.profile == "kernel_edl"
+                || title_size(&u, item, right - base - 68., s.body) < s.body;
+            let text_end = if reserve_title && item_h < 38. {
+                right
+            } else {
+                let y = if reserve_title {
+                    b.center().y + b.height() * 0.23
+                } else {
+                    b.center().y
+                };
+                u.painter()
+                    .text(
+                        pos2(right, y),
+                        Align2::RIGHT_CENTER,
+                        size(item.bytes),
+                        FontId::proportional(s.body - 1.),
+                        meta,
+                    )
+                    .left()
+            };
+            let width = (if reserve_title { right } else { text_end }) - base - 5.;
+            let heading = title_size(&u, item, width, s.body);
             line(
                 &mut u,
-                area(base, label - 10., sz.left() - base - 5., 20.),
+                area(base, label - 10., width, 20.),
                 &item.title,
-                s.body,
+                heading,
                 if selected { TEXT } else { marker },
                 true,
             );
@@ -321,7 +355,7 @@ impl App {
                     area(
                         base,
                         b.center().y - 1.,
-                        sz.left() - base - 4.,
+                        text_end - base - 4.,
                         b.height() / 2.,
                     ),
                     item.name,
@@ -368,11 +402,12 @@ impl App {
         let y = b.top();
         let w = b.width();
         let title_h = if s.small { 19. } else { 28. };
+        let heading = title_size(&detail, item, w, s.title);
         line(
             &mut detail,
             area(x, y, w, title_h),
             &item.title,
-            s.title,
+            heading,
             TEXT,
             true,
         );
@@ -387,7 +422,7 @@ impl App {
         );
         let y = y + title_h + sub_h + if s.small { 4. } else { 11. };
         let srcval = if std::env::args().any(|a| matches!(a.as_str(), "--preview" | "--ui-smoke")) {
-            "GitHub  ·  Offline preview".to_string()
+            tr("GitHub · 오프라인 미리보기")
         } else if item.source == "GitHub" {
             self.remote
                 .as_ref()

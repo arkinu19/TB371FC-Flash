@@ -69,7 +69,7 @@ pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
     for base in BASES {
         let target = rows(p)
             .find(|r| r[0] == base && p["variant"] == r[1] && r[7] != "-")
-            .ok_or("Missing signed target")?;
+            .ok_or("호환되는 커널을 찾지 못했습니다.")?;
         let mut expected = include_str!("kernel_program.xml").replace("\r\n", "\n");
         for (label, n, digest) in [
             ("boot_a", 100663296, target[5]),
@@ -82,12 +82,12 @@ pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
             if checked.insert((label, digest)) {
                 let mut f = File::open(image.join(filename))?;
                 if f.metadata()?.len() != n || hash(&mut f, n)? != digest {
-                    return Err("Kernel image does not match signed index".into());
+                    return Err("커널 이미지 검증 실패".into());
                 }
             }
         }
         if fs::read(image.join(format!("rawprogram_kernel_{base}.xml")))? != expected.as_bytes() {
-            return Err("Unexpected kernel partition layout".into());
+            return Err("커널 파티션 구성 불일치".into());
         }
     }
     Ok(())
@@ -96,22 +96,22 @@ pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
 fn select(p: &Value, digest: &str, version: &str) -> Result<&'static str> {
     let from = rows(p)
         .find(|r| r[4] == digest && r[3] == version)
-        .ok_or("Unrecognized One UI boot chain or kernel version")?;
+        .ok_or("부팅 정보 또는 커널 버전 불일치")?;
     let to = rows(p)
         .find(|r| r[0] == from[0] && p["variant"] == r[1] && r[7] != "-" && r[8] != "0")
-        .ok_or("No matching kernel for this base")?;
+        .ok_or("호환되는 커널을 찾지 못했습니다.")?;
     if to[4] == from[4] {
-        return Err("This kernel is already installed".into());
+        return Err("이미 설치된 커널입니다.".into());
     }
     if from[1] == to[1] && from[2].parse::<u32>()? >= to[2].parse::<u32>()? {
-        return Err("Kernel downgrade refused".into());
+        return Err("커널 다운그레이드를 지원하지 않습니다.".into());
     }
     match from[0] {
         "r5" => Ok("rawprogram_kernel_r5.xml"),
         "r43" => Ok("rawprogram_kernel_r43.xml"),
         "r7" => Ok("rawprogram_kernel_r7.xml"),
         "r93" => Ok("rawprogram_kernel_r93.xml"),
-        _ => Err("Unsupported installation base".into()),
+        _ => Err("호환되는 커널을 찾지 못했습니다.".into()),
     }
 }
 
@@ -127,12 +127,12 @@ fn check_boot(mut prop: impl FnMut(&str) -> Result<String>) -> Result<String> {
         ("sys.powerctl", ""),
     ] {
         if prop(key)? != expected {
-            return Err(format!("Kernel EDL preflight failed ({key})").into());
+            return Err(format!("커널 설치 조건 불일치 ({key})").into());
         }
     }
     let digest = prop("ro.boot.vbmeta.digest")?.to_ascii_lowercase();
     if !releases::sha_text(&digest) {
-        return Err("Invalid boot digest".into());
+        return Err("부팅 정보 또는 커널 버전 불일치".into());
     }
     Ok(digest)
 }
@@ -180,10 +180,25 @@ mod tests {
     fn github_controls_the_list_but_not_the_image_trust_key() {
         let entries = packages();
         for p in &entries {
-            assert_eq!(
-                p["title"].as_str().unwrap().starts_with("R9.3"),
-                p["variant"] == "stock" || p["variant"] == "ksu"
-            );
+            let rom = if p["variant"] == "stock" || p["variant"] == "ksu" {
+                "R9.3 "
+            } else {
+                "R10 "
+            };
+            for (lang, label) in [
+                "커널 패치",
+                "Kernel patch",
+                "カーネルパッチ",
+                "内核补丁",
+                "核心修補程式",
+                "Bản vá nhân",
+                "Патч ядра",
+            ]
+            .iter()
+            .enumerate()
+            {
+                assert!(releases::label(p, lang).starts_with(&format!("{rom}{label} · ")));
+            }
         }
         let mut doc: Value = serde_json::from_str(MANIFEST).unwrap();
         doc["packages"].as_array_mut().unwrap().truncate(1);
