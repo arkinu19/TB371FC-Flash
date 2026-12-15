@@ -1,4 +1,8 @@
+**[한국어](verification.md)** · [English](verification.en.md) · [日本語](verification.ja.md) · [简体中文](verification.zh-CN.md) · [繁體中文](verification.zh-TW.md) · [Tiếng Việt](verification.vi.md) · [Русский](verification.ru.md)
+
 # v1.0.0 검증 방법
+
+[← 사용 안내로 돌아가기](../README.md)
 
 ## 배포 파일
 

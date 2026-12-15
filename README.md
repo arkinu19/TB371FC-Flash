@@ -1,3 +1,5 @@
+**[한국어](README.md)** · [English](docs/README.en.md) · [日本語](docs/README.ja.md) · [简体中文](docs/README.zh-CN.md) · [繁體中文](docs/README.zh-TW.md) · [Tiếng Việt](docs/README.vi.md) · [Русский](docs/README.ru.md)
+
 # TB371FC Flash
 
 Lenovo **TB371FC** 전용 Windows x64 펌웨어 플래셔입니다. Rust와 egui로 만들었습니다.
@@ -47,9 +49,3 @@ cargo build --release --locked
 `--ui-smoke`는 기기 명령을 보내지 않고 UI를 열었다가 닫습니다. 일반 사용 시에는 **같은 버전**의 Windows ZIP에서 `tools`와 `driver` 폴더를 빌드한 EXE 옆에 복사하세요. 앱은 펌웨어 ZIP에서 Windows 실행 파일을 가져오지 않으며 플래싱에 사용하는 로더와 도구의 해시를 검사합니다.
 
 기본 테스트는 별도 ROM 없이 실행됩니다. 실제 펌웨어 ZIP, 성공 로그, USB 장치 또는 Windows 드라이버 상태가 필요한 검사는 선택 항목입니다. [검증 방법과 포함 파일](docs/verification.md)을 참고하세요.
-
-## English
-
-**TB371FC Flash** is a Windows x64 firmware utility for the Lenovo TB371FC. Download the [Windows package](https://github.com/arkinu19/TB371FC-Flash/releases/latest/download/TB371FC-Flash-Windows-x64.zip), extract the entire archive, and keep the tools and driver directories beside the executable. Firmware is fetched from [TB371FC-OneUI9](https://github.com/arkinu19/TB371FC-OneUI9).
-
-Back up your data and disconnect other Android devices. Manual EDL cannot identify the model. Confirm the COM port and keep USB connected during writing. A stall warning does not terminate a write. Check the tablet after transfer. The v1.0.0 release was tested on Windows without writing firmware to a physical tablet.

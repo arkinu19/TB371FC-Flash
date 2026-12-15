@@ -1,0 +1,51 @@
+[한국어](../README.md) · **[English](README.en.md)** · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
+
+# TB371FC Flash
+
+TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the **Lenovo TB371FC**.
+
+[Download the Windows ZIP](https://github.com/arkinu19/TB371FC-Flash/releases/latest/download/TB371FC-Flash-Windows-x64.zip) · [Release and SHA-256 checksums](https://github.com/arkinu19/TB371FC-Flash/releases/latest) · [Firmware repository](https://github.com/arkinu19/TB371FC-OneUI9)
+
+> **Back up your data before flashing.** A full installation, restoring stock firmware, or changing the bootloader lock state can erase your data. Manual 9008 mode cannot identify the model. Disconnect other Android devices and verify that the tablet is a TB371FC.
+
+![Preview of the Flash tab](flash.png)
+
+## Getting started
+
+1. Download **TB371FC-Flash-Windows-x64.zip** from the [latest release](https://github.com/arkinu19/TB371FC-Flash/releases/latest). Extract the entire archive into a new folder where you have write access.
+2. Keep the `tools` and `driver` folders beside `TB371FC-Flash.exe` and run the executable. If the 9008 driver is missing, click the install button at the top and approve the Windows administrator prompt.
+3. Open the **Flash** tab. Check that the package matches your tablet and that you meet its installation requirements. You can download the files and verify their SHA-256 checksums before flashing. If GitHub does not have the files, provide the matching local ZIP or all parts of the split archive.
+4. Review the instructions and the risk of data loss, then type `TB371FC` to confirm. Use the same USB port when switching from ADB to EDL. In manual 9008 mode, confirm the detected COM port within 30 seconds.
+5. Keep USB connected and leave the app running while it writes to the tablet. After the transfer, check that the tablet boots. If the result is unclear, review `flash-*.log` in the download folder before trying again.
+
+### Connection and transfer
+
+| Stage | What the app does |
+| --- | --- |
+| ADB, Fastboot, 9008 | Checks the connection about once a second. Polling pauses while the bootloader lock state changes. |
+| ADB to EDL | Compares USB locations and stops if it detects multiple devices or a different port. |
+| 9008 connection | Waits up to 90 seconds and retries temporary Windows device detection failures. |
+| Sahara loader transfer | Stops before writing partitions if the transfer exceeds 60 seconds. |
+| Partition writing | Warns after 60 seconds without progress, then every 30 seconds. The app does not force the write to stop. |
+
+The app cannot tell if you swap devices on the same USB port. Restoring the stock kernel requires ADB authorization and verification of boot information. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
+
+## Firmware and source code
+
+This repository hosts the flasher source and Windows releases. At startup and every 90 seconds, the app checks the [firmware catalog](https://github.com/arkinu19/TB371FC-OneUI9/tree/main/flasher) and public releases in the firmware repository, excluding prereleases. The source tree excludes ROM images, device-specific `sn.img` files, user settings, and logs.
+
+### Build on Windows
+
+Use Windows x64 with the Rust MSVC toolchain, MSVC C++ Build Tools, and the Windows SDK. We tested v1.0.0 with Rust 1.100.1.
+
+```powershell
+git clone https://github.com/arkinu19/TB371FC-Flash.git
+Set-Location TB371FC-Flash
+cargo test --locked
+cargo build --release --locked
+.\target\release\TB371FC-Flash.exe --ui-smoke
+```
+
+`--ui-smoke` opens and closes the interface without sending commands to the device. To use your build, copy the `tools` and `driver` folders from the **matching version** of the Windows ZIP into the folder containing your EXE. The app checks the hashes of the flashing tools and loader. It ignores Windows executables in firmware ZIPs.
+
+The default tests run without ROM files. Tests that require firmware archives, successful transfer logs, USB devices, or the Windows driver state are optional. See [Verification and bundled files](verification.en.md).
