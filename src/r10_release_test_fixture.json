@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "device": "TB371FC",
+  "packages": [
+    {
+      "file": "TB371FC_OneUI9.0_R10_EDL_Full.zip",
+      "size": 6314135540,
+      "root": "tb371fc-edl-r10",
+      "parts": [
+        "ab04648705a1544ca888653825cc6446139e0f7709e021111d02072f563a01f4",
+        "f561d2a148eca9d1822aeeee5daf63ac24f5641c9deee8cd211265f90b2aebc2",
+        "66ad48391cc255dbeba02b13c6ce39a97da84f0659c67f70dd315955c24bec85",
+        "6b642ab3f3a2cf9e5f6fc183dda2890dfe500683adaf09adb1fa491f9f85e2fd",
+        "36eefbeb5b6f6e78e72f1ffd42b9631c8b4204b503f078a0d73fc92ed289cc6e",
+        "0ca5e17762574321867dd98965be92f052cfc4835cb3a7a61c2d0ed8a823556d"
+      ],
+      "kind": "oneui_full",
+      "model": "TB371FC",
+      "title": "One UI 9.0  ·  R10 Full Install",
+      "titles": {
+        "ko": "One UI 9.0  ·  R10 전체 설치",
+        "en": "One UI 9.0  ·  R10 Full Install",
+        "ja": "One UI 9.0  ·  R10 フルインストール",
+        "zh-CN": "One UI 9.0  ·  R10 完整安装",
+        "zh-TW": "One UI 9.0  ·  R10 完整安裝",
+        "vi": "One UI 9.0  ·  Cài đặt đầy đủ R10",
+        "ru": "One UI 9.0  ·  Полная установка R10"
+      }
+    }
+  ]
+}

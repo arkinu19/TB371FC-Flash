@@ -362,6 +362,51 @@ fn edl_prompt(authorized: bool) -> &'static str {
         "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)"
     }
 }
+// Boot-LUN selection is part of the bundled R10 Full flasher's verified profile,
+// not part of the generic One UI Full format. Bind the new behavior to every
+// chunk checked by verify() or recorded by the protected prepared receipt.
+const R10_FULL_PARTS: [&str; 6] = [
+    "ab04648705a1544ca888653825cc6446139e0f7709e021111d02072f563a01f4",
+    "f561d2a148eca9d1822aeeee5daf63ac24f5641c9deee8cd211265f90b2aebc2",
+    "66ad48391cc255dbeba02b13c6ce39a97da84f0659c67f70dd315955c24bec85",
+    "6b642ab3f3a2cf9e5f6fc183dda2890dfe500683adaf09adb1fa491f9f85e2fd",
+    "36eefbeb5b6f6e78e72f1ffd42b9631c8b4204b503f078a0d73fc92ed289cc6e",
+    "0ca5e17762574321867dd98965be92f052cfc4835cb3a7a61c2d0ed8a823556d",
+];
+
+fn set_boot_lun_one(p: &Value) -> bool {
+    kind(p) == "oneui_r5_full"
+        || (kind(p) == "oneui_full"
+            && p["model"] == "TB371FC"
+            && p["file"] == "TB371FC_OneUI9.0_R10_EDL_Full.zip"
+            && p["root"] == "tb371fc-edl-r10"
+            && p["size"].as_u64() == Some(6_314_135_540)
+            && p["parts"].as_array().is_some_and(|parts| {
+                parts.len() == R10_FULL_PARTS.len()
+                    && parts
+                        .iter()
+                        .zip(R10_FULL_PARTS)
+                        .all(|(part, expected)| part.as_str() == Some(expected))
+            }))
+}
+
+fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String> {
+    let mut args = vec![
+        format!("--port={port}"),
+        format!("--search_path={}", img.display()),
+        format!("--sendxml={program}"),
+        "--memoryname=ufs".into(),
+        "--noprompt".into(),
+        "--showpercentagecomplete".into(),
+        "--zlpawarehost=1".into(),
+    ];
+    if set_boot_lun_one(p) {
+        args.push("--setactivepartition=1".into());
+    }
+    args.push("--reset".into());
+    args
+}
+
 fn flash(
     p: &Value,
     dir: &Path,
@@ -376,7 +421,6 @@ fn flash(
     let run_dir = tempfile::tempdir_in(dir)?;
     let root = run_dir.path();
     installed_tools(root)?;
-    let k = kind(p);
     let tools = root.join("tools");
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
     let (target, program) = session.connect(p, tx)?;
@@ -396,20 +440,7 @@ fn flash(
     thread::sleep(Duration::from_secs(2));
     let mut fh = cmd(tools.join("fh_loader.exe"));
     fh.current_dir(root)
-        .args([
-            format!("--port={port}"),
-            format!("--search_path={}", img.display()),
-            format!("--sendxml={program}"),
-        ])
-        .args([
-            "--memoryname=ufs",
-            "--noprompt",
-            "--showpercentagecomplete",
-            "--zlpawarehost=1",
-        ]);
-    if k == "oneui_r5_full" {
-        fh.arg("--setactivepartition=1");
-    }
+        .args(firehose_args(p, &port, &img, &program));
     if temporary.is_none() && !prepared::valid(p, &firmware) {
         return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
     }
@@ -421,7 +452,7 @@ fn flash(
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos()
     ));
-    transfer_watch::write(fh.arg("--reset"), &log, tx)?;
+    transfer_watch::write(&mut fh, &log, tx)?;
     Ok(format!(
         "EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그 {}",
         log.display()
@@ -1289,6 +1320,114 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn r10_release_fixture() -> Value {
+        // github.com/arkinu19/TB371FC-OneUI9/releases/tag/oneui9-edl-r10
+        let manifest = serde_json::from_str(include_str!("r10_release_test_fixture.json")).unwrap();
+        releases::parse(&manifest).unwrap().pop().unwrap()
+    }
+
+    #[test]
+    fn r10_full_and_r5_full_match_bundled_powershell() {
+        // argv parity with TB371FC_R10_Flasher.ps1 and TB371FC_R5_Flasher.ps1.
+        let r5 = catalog()
+            .into_iter()
+            .find(|p| kind(p) == "oneui_r5_full")
+            .unwrap();
+        for p in [r10_release_fixture(), r5] {
+            assert_eq!(
+                firehose_args(
+                    &p,
+                    r"\\.\COM123",
+                    Path::new(r"C:\firmware folder\image"),
+                    &xml(kind(&p)),
+                ),
+                [
+                    r"--port=\\.\COM123",
+                    r"--search_path=C:\firmware folder\image",
+                    "--sendxml=rawprogram0.xml,rawprogram1.xml,rawprogram2.xml,rawprogram3.xml,rawprogram4.xml,rawprogram5.xml,patch0.xml,patch1.xml,patch2.xml,patch3.xml,patch4.xml,patch5.xml",
+                    "--memoryname=ufs",
+                    "--noprompt",
+                    "--showpercentagecomplete",
+                    "--zlpawarehost=1",
+                    "--setactivepartition=1",
+                    "--reset",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn boot_lun_change_requires_exact_r10_profile_and_preserves_other_routes() {
+        let r10 = r10_release_fixture();
+        for (key, replacement) in [
+            ("model", serde_json::json!("other")),
+            ("file", serde_json::json!("other.zip")),
+            ("root", serde_json::json!("other")),
+            ("size", serde_json::json!(6_313_187_280u64)),
+            ("parts", Value::Null),
+        ] {
+            let mut other = r10.clone();
+            other[key] = replacement;
+            assert!(!set_boot_lun_one(&other), "{key}");
+        }
+        for i in 0..R10_FULL_PARTS.len() {
+            let mut other = r10.clone();
+            other["parts"][i] = serde_json::json!("0".repeat(64));
+            assert!(!set_boot_lun_one(&other), "part {i}");
+        }
+        let mut renamed = r10.clone();
+        renamed["title"] = serde_json::json!("Localized release");
+        assert!(set_boot_lun_one(&renamed));
+        let mut generic = r10.clone();
+        generic["parts"].as_array_mut().unwrap().reverse();
+        assert!(!set_boot_lun_one(&generic));
+        for k in [
+            "zui_full",
+            "r6_update",
+            "r6_delta",
+            "r7_update",
+            "r7_delta",
+            "kernel_su",
+            "kernel_edl",
+            "stock_kernel",
+            "unknown",
+        ] {
+            let mut other = r10.clone();
+            other["kind"] = serde_json::json!(k);
+            let args = firehose_args(&other, "test", Path::new("image"), &xml(k));
+            assert_eq!(args.len(), 8, "{k}");
+            assert_eq!(args.last().unwrap(), "--reset", "{k}");
+        }
+        assert_eq!(
+            firehose_args(&generic, "test", Path::new("image"), &xml("oneui_full")).len(),
+            8
+        );
+    }
+
+    #[test]
+    fn r10_prepared_receipt_rejects_identity_and_metadata_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = r10_release_fixture();
+        let stage = dir
+            .path()
+            .join("prepared-TB371FC_OneUI9.0_R10_EDL_Full.zip-test");
+        let root = stage.join("tb371fc-edl-r10");
+        let img = root.join("image");
+        fs::create_dir_all(&img).unwrap();
+        for name in xml(kind(&p)).split(',') {
+            fs::write(img.join(name), "<data/>").unwrap();
+        }
+        // Exercise the protected receipt and metadata checks only, with a
+        // small local fixture; this deliberately does not claim ZIP verification.
+        prepared::save(&p, &stage).unwrap();
+        assert_eq!(prepared::find(&p, dir.path()), Some(root.clone()));
+        let mut other = p.clone();
+        other["parts"][0] = serde_json::json!("0".repeat(64));
+        assert!(!prepared::valid(&other, &root));
+        fs::write(img.join("patch0.xml"), "<data changed='yes'/>").unwrap();
+        assert!(prepared::find(&p, dir.path()).is_none());
+    }
     #[test]
     fn join_and_reject_corrupt_part() {
         let d = tempfile::tempdir().unwrap();
