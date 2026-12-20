@@ -98,13 +98,17 @@ fn snapshot(p: &Value, stage: &Path) -> Result<Vec<u8>> {
             ),
         );
     }
-    for name in xml(kind(p)).split(',') {
+    for name in kernel_edl::programs(p).split(',') {
         if !files.contains_key(name) {
             return Err("Missing XML".into());
         }
     }
     Ok(serde_json::to_vec(&(
-        1,
+        2,
+        &p["stock_routes"],
+        &p["boot_lun"],
+        &p["programs"],
+        kernel_edl::programs(p),
         stage.canonicalize()?,
         kind(p),
         &p["root"],

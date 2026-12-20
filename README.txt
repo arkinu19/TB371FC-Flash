@@ -1,13 +1,39 @@
-TB371FC Flash v1.2.0 / Windows x64
+TB371FC Flash v1.4.0 / Windows x64
+
+Flash → 시스템 재설치 / 업데이트 EDL 플래싱 / 커널 설치
+실행 파일 옆에 profiles, tools, driver 폴더를 유지하세요. 새 패키지 등록 방법은 GITHUB-등록.md를 참고하세요.
+
+로컬 커널은 짧은 임시 경로에서 준비합니다. 검증 및 EDL 전환 전에 로더가 포트를 열지 않고 XML과 이미지 경로를 검사합니다.
+
+TB371FC Kernel Maker
+1. TB371FC-KernelMaker.exe를 실행하면 work/kernel-v3 아래에서 boot.img, vbmeta.img, receipt.json이 갖춰진 폴더를 찾습니다. 다른 위치는 폴더 선택으로 지정합니다.
+2. 목록에서 버전, 커널 종류, 빌드 번호, 설치 기반과 원본 경로를 확인합니다. 제작 가능은 입력 형식이 맞는다는 뜻입니다. AVB 검증을 마친 신뢰할 수 있는 빌드만 선택하세요.
+3. 서명 및 패키지 만들기를 누르고 확인합니다. 기존 Windows 커널 목록 서명 키가 필요하며 키를 새로 만들지 않습니다. 결과는 packages/Test-Kernels에 따로 저장합니다.
+4. Flash에서 열기를 누르면 해당 패키지가 선택됩니다. 생성과 열기만으로 기기에 기록하지 않습니다. 실제 전송은 별도 동의가 필요합니다.
+실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
+
 https://github.com/arkinu19/TB371FC-Flash
 
 ZIP 전체를 같은 폴더에 푼 뒤 실행하세요. tools와 driver 폴더를 옮기거나 삭제하지 마세요.
 
+## v1.3.2 로컬 테스트 커널
+
+Flash → 커널 설치 → 출처 → 테스트 커널 · 로컬에서 tb371fc-flash-v1.json과 .zip.001이 함께 있는 폴더 경로를 붙여넣고 새로고침합니다. [TEST] 표시의 종류, 빌드 번호, 설치 기반을 확인하고 병합 및 검증을 누릅니다. 검증 작업은 기기를 변경하지 않습니다. 설치는 별도의 EDL 확인이 필요합니다.
+
+Android에서 시작할 때는 USB 디버깅을 승인한 TB371FC 한 대, 부팅 완료, 잠금 상태, 검증된 A 슬롯이 필요합니다. OTA 작업을 마치고 백업하세요. 설치 기반을 확인하고 동의란에 체크하면 별도 문구 입력 없이 진행할 수 있습니다. 여러 기반이 있는 패키지에서 자동 인식이 실패하면 실제 설치 이력으로 확인한 기반을 클릭하세요. 기반을 잘못 지정하면 부팅할 수 없습니다. 복구 시 GitHub Releases에서 호환되는 정식 커널 EDL을 선택합니다. 이미 9008에 연결된 경우에는 TB371FC A 슬롯인지 직접 확인하세요. 모델과 활성 슬롯은 자동 확인할 수 없습니다. 서명된 커널 EDL을 선택하고 동의 후 COM 포트를 확인하면 재부팅 없이 현재 boot_a와 vbmeta_a를 읽습니다. 두 해시가 서명 목록의 동일한 조합과 일치할 때만 해당 기반의 두 파티션을 기록하고 재부팅합니다. 읽은 해시는 패키지 폴더의 kernel-before-*.log에 남습니다. 기존 테스트 커널 폴더를 보존하세요.
+
 Flash 탭의 GitHub 펌웨어 목록을 앱 실행 시와 90초마다 갱신합니다. 수동 새로고침도 가능합니다.
 기존 ZIP은 목록을 온라인에서 확인한 뒤 로컬에서 검증해 설치할 수 있습니다.
-커널 EDL 4종은 Android에서 USB 디버깅을 승인하고 사용하세요. 수동 9008은 지원하지 않습니다.
-R9.3용은 OneUI9-Original #1과 OneUI9-KSU-Original #13입니다. R10용은 OneUI9-Optimized #18과 OneUI9-KSU-Optimized #17입니다.
-현재 부팅 정보와 일치하는 A 슬롯의 boot_a, vbmeta_a만 교체합니다. OTA 작업을 마친 뒤 진행하세요.
+서명된 커널 EDL은 ADB 또는 이미 연결된 9008 포트에서 시작할 수 있습니다.
+실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
+정식 커널 EDL 복구 (v1.3.1)
+Android 부팅 완료, USB 디버깅 승인, 잠긴 부트로더와 정상 검증된 A 슬롯이 필요합니다. OTA 진행 중에는 사용하지 마세요.
+GitHub 목록에서 ROM에 맞는 정식 커널 EDL을 선택합니다. 기존 순정 커널 복원 메뉴와 별개입니다.
+자동을 선택하면 서명 목록에서 현재 부팅 정보로 기반을 찾습니다. 같은 버전이나 목록에 게시된 이전 버전도 설치할 수 있습니다.
+미등록 테스트 커널이면 실제 설치 기반을 확인하고 해당 항목을 선택합니다.
+
+설치 기반을 모르면 진행하지 마세요. 대상 패키지의 서명 목록, 이미지 해시 및 기록 범위 검증은 유지됩니다.
+
 새 펌웨어는 GitHub 릴리스에 tb371fc-flash-v1.json 및 모든 ZIP 조각이 올라오면 추가됩니다.
 게시 방법은 https://github.com/arkinu19/TB371FC-OneUI9/tree/main/flasher 에서 확인하세요.
 
@@ -32,8 +58,8 @@ ADB 승인이 없으면 화면 안내에 따라 수동으로 연결하세요. �
 복구에는 데이터 삭제 위험이 있습니다. 장치에 쓰기 전 기존 ROM의 안내를 확인하세요.
 
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
-Kernel EDL requires Android with authorized USB debugging and a recognized, locked slot A boot chain.
-R9.3 uses Original #1 or KSU-Original #13. R10 uses Optimized #18 or KSU-Optimized #17. Finish pending updates first. Manual 9008 is disabled for these kernels.
+Starting from Android requires Android with authorized USB debugging and a verified, locked slot A boot chain. Check the installation base and tick the consent box. If automatic identification fails, choose the original base. Do not guess. A mismatch may prevent booting.
+Choose a signed kernel matching the installed base. Finish pending updates first. An attached 9008 device requires explicit COM confirmation and a recognized signed boot_a and vbmeta_a pair.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
 Back up your data and disconnect all other Android devices. Keep the same USB port throughout.
 Install the 9008 driver before flashing. Manual mode cannot identify the model. Confirm the correct COM port within 30 seconds.

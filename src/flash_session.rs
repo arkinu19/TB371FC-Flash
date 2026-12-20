@@ -88,10 +88,17 @@ pub fn requires_adb(k: &str) -> bool {
     matches!(k, "stock_kernel" | "kernel_edl")
 }
 
+// Only an already enumerated 9008 target can use signed kernel recovery.
+fn needs_android(profile: &str, attached: bool) -> bool {
+    requires_adb(profile) && !(attached && profile == "kernel_edl")
+}
+
 impl Plan {
-    pub fn capture(adb_only: bool) -> Result<Self> {
+    pub fn capture(profile: &str) -> Result<Self> {
         let port = edl::preflight()?;
-        choose(android()?, port, adb_only, usb_location::for_adb)
+        let android = android()?;
+        let adb_only = needs_android(profile, port.is_some());
+        choose(android, port, adb_only, usb_location::for_adb)
     }
 
     fn unchanged(&self, current: &Self) -> Result<()> {
@@ -101,17 +108,22 @@ impl Plan {
         Ok(())
     }
 
-    pub fn connect(self, p: &Value, tx: &Tx) -> Result<(edl::Target, String)> {
+    pub fn connect(
+        self,
+        p: &Value,
+        tx: &Tx,
+        recovery: Option<&str>,
+    ) -> Result<(edl::Target, String)> {
         let k = kind(p);
-        let adb_only = requires_adb(k);
-        self.unchanged(&Self::capture(adb_only)?)?;
-        let mut program = xml(k);
+
+        self.unchanged(&Self::capture(k)?)?;
+        let mut program = rom_programs(p);
         let target = match &self {
             Self::Automatic(id, _) => {
                 if k == "kernel_edl" {
-                    program = kernel_edl::preflight(id, p)?.to_owned();
+                    program = kernel_edl::preflight(id, p, recovery)?;
                 } else if k == "stock_kernel" {
-                    let (checked, path) = stock_kernel::preflight()?;
+                    let (checked, path) = stock_kernel::preflight(p)?;
                     if &checked != id {
                         return Err(edl::CHANGED.into());
                     }
@@ -121,12 +133,18 @@ impl Plan {
                 {
                     return Err("대상 모델 불일치".into());
                 }
-                self.unchanged(&Self::capture(adb_only)?)?;
+                self.unchanged(&Self::capture(k)?)?;
                 note(tx, 0., edl_prompt(true));
                 adb(&["-s", id, "reboot", "edl"])?;
                 edl::wait(tx)?
             }
-            Self::Attached(t) => t.clone(),
+            Self::Attached(t) => {
+                // No default XML for a kernel. Resolve one after reading both partitions.
+                if k == "kernel_edl" {
+                    program.clear();
+                }
+                t.clone()
+            }
             Self::Manual(_) => {
                 note(tx, 0., edl_prompt(false));
                 edl::wait(tx)?
@@ -155,9 +173,10 @@ mod tests {
             std::env::var_os("TB371FC_QA_READ_ONLY_USB").is_some(),
             "Set TB371FC_QA_READ_ONLY_USB to opt in"
         );
-        let plan = Plan::capture(false).unwrap();
+        let plan = Plan::capture("oneui_full").unwrap();
         assert!(matches!(plan, Plan::Automatic(..)));
-        plan.unchanged(&Plan::capture(false).unwrap()).unwrap();
+        plan.unchanged(&Plan::capture("oneui_full").unwrap())
+            .unwrap();
         println!("USB location matched across two ADB enumerations");
     }
     #[test]
@@ -173,6 +192,19 @@ mod tests {
             classify("List of devices attached\nx unauthorized", "").unwrap()
                 == Android::Inactive("x".into())
         );
+    }
+    #[test]
+    fn attached_kernel_requires_an_existing_port_and_no_android() {
+        assert!(!needs_android("kernel_edl", true));
+        assert!(needs_android("kernel_edl", false));
+        assert!(needs_android("stock_kernel", true));
+        assert!(choose(
+            Android::Absent,
+            None,
+            needs_android("kernel_edl", false),
+            |_| unreachable!()
+        )
+        .is_err());
     }
     #[test]
     fn never_downgrade_auto_or_stock_restore_to_manual() {

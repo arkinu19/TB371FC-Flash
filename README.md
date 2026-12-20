@@ -2,28 +2,36 @@
 
 # TB371FC Flash
 
+
+Flash → 시스템 재설치 / 업데이트 EDL 플래싱 / 커널 설치
+실행 파일 옆에 profiles, tools, driver 폴더를 유지하세요. 새 패키지 등록 방법은 GITHUB-등록.md를 참고하세요.
+
 Lenovo **TB371FC** 전용 Windows x64 펌웨어 플래셔입니다. Rust와 egui로 만들었습니다.
 
 [Windows용 ZIP 다운로드](https://github.com/arkinu19/TB371FC-Flash/releases/latest/download/TB371FC-Flash-Windows-x64.zip) · [릴리스 및 SHA-256](https://github.com/arkinu19/TB371FC-Flash/releases/latest) · [펌웨어 저장소](https://github.com/arkinu19/TB371FC-OneUI9)
 
 > **설치 전에 데이터를 백업하세요.** 전체 설치, 순정 복원, 부트로더 잠금 변경은 데이터를 지울 수 있습니다. 수동 9008 모드에서는 모델을 자동 판별할 수 없습니다. 다른 Android 기기를 분리하고 대상이 TB371FC인지 직접 확인하세요.
 
-[커널 EDL 4종](kernel-edl/README.md) 중 R9.3용은 **Original #1**과 **KSU-Original #13**입니다. R10용은 **Optimized #18**과 **KSU-Optimized #17**입니다. Android에서 USB 디버깅을 승인하세요. 부팅 정보가 일치하는 A 슬롯에서만 커널을 교체합니다.
+[로컬 테스트 커널 설치 및 제작](kernel-edl/README.md) · v1.3.2
+
+실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
 
 ![Flash 탭 미리보기](docs/flash.png)
 
 ## 시작하기
 
 1. [릴리스](https://github.com/arkinu19/TB371FC-Flash/releases/latest)에서 **TB371FC-Flash-Windows-x64.zip**을 받아 쓰기 가능한 새 폴더에 압축을 풉니다.
-2. `tools`와 `driver` 폴더를 실행 파일 옆에 둔 상태로 `TB371FC-Flash.exe`를 실행합니다. 9008 드라이버가 없으면 상단 설치 버튼을 누르고 Windows 관리자 권한 요청을 확인합니다.
+2. `profiles`, `tools`와 `driver` 폴더를 실행 파일 옆에 둔 상태로 `TB371FC-Flash.exe`를 실행합니다. 9008 드라이버가 없으면 상단 설치 버튼을 누르고 Windows 관리자 권한 요청을 확인합니다.
 3. **Flash** 탭에서 현재 기기에 맞는 패키지와 설치 조건을 확인합니다. 다운로드와 SHA-256 검증만 먼저 실행할 수 있습니다. GitHub에 파일이 없는 항목은 일치하는 로컬 ZIP이나 분할 파일이 필요합니다.
    - 처음 설치할 때 검증된 압축 해제본을 저장 폴더의 `prepared-*`에 보관합니다. 다음 설치에서는 같은 Windows 계정에서 파일 목록·크기·변경 시각과 패키지 정보가 일치하면 ZIP 검증과 압축 해제를 생략합니다. 공간이 필요하면 앱 종료 후 해당 폴더를 삭제하세요.
-4. 설치할 때는 안내와 데이터 삭제 가능성을 확인하고 `TB371FC`를 입력합니다. ADB 전환 시 같은 USB 포트를 유지하세요. 수동 9008 연결은 감지된 COM 포트를 30초 안에 확인해야 합니다.
+4. 설치할 때는 안내와 데이터 삭제 가능성을 확인하고 동의란에 체크합니다. ADB 전환 시 같은 USB 포트를 유지하세요. 수동 9008 연결은 감지된 COM 포트를 30초 안에 확인해야 합니다.
 5. 쓰기 중에는 USB를 분리하거나 앱을 강제 종료하지 마세요. 완료 후 태블릿이 부팅되는지 확인합니다. 결과가 불분명하면 재시도 전에 저장 폴더의 `flash-*.log`를 확인하세요.
 
 ### 연결과 전송
 
-R10 전체 설치는 공식 R10 EDL 패키지의 검증된 식별 정보가 모두 일치할 때만 동봉 플래셔와 같은 UFS 부트 LUN을 선택합니다. R5, 순정 복원, 델타 및 커널 설치의 기존 동작은 그대로입니다.
+전체 설치 전에 실제 로더로 XML과 이미지 경로를 시뮬레이션합니다. 이 단계에서는 기기에 쓰지 않습니다. R5 동봉 PS1의 설치 후 리락 단계는 Flash에서 별도 작업입니다. EDL 전송 완료가 리락이나 부팅 성공을 뜻하지 않습니다. 부트로더 잠금 변경은 데이터를 지울 수 있습니다.
+
+신규 전체 설치는 등록 파일의 boot_lun 설정을 따릅니다. 기존 릴리스 호환 정보는 profiles 폴더에 있습니다.
 
 | 단계 | 동작 |
 | --- | --- |
@@ -51,6 +59,6 @@ cargo build --release --locked
 .\target\release\TB371FC-Flash.exe --ui-smoke
 ```
 
-`--ui-smoke`는 기기 명령을 보내지 않고 UI를 열었다가 닫습니다. 일반 사용 시에는 **같은 버전**의 Windows ZIP에서 `tools`와 `driver` 폴더를 빌드한 EXE 옆에 복사하세요. 앱은 펌웨어 ZIP에서 Windows 실행 파일을 가져오지 않으며 플래싱에 사용하는 로더와 도구의 해시를 검사합니다.
+`--ui-smoke`는 기기 명령을 보내지 않고 UI를 열었다가 닫습니다. 일반 사용 시에는 **같은 버전**의 Windows ZIP에서 `profiles`, `tools`와 `driver` 폴더를 빌드한 EXE 옆에 복사하세요. 앱은 펌웨어 ZIP에서 Windows 실행 파일을 가져오지 않으며 플래싱에 사용하는 로더와 도구의 해시를 검사합니다.
 
 기본 테스트는 별도 ROM 없이 실행됩니다. 실제 펌웨어 ZIP, 성공 로그, USB 장치 또는 Windows 드라이버 상태가 필요한 검사는 선택 항목입니다. [검증 방법과 포함 파일](docs/verification.md)을 참고하세요.

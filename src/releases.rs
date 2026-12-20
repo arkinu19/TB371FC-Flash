@@ -1,17 +1,24 @@
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Mutex, OnceLock},
+};
 
-const API: &str = "https://api.github.com/repos/arkinu19/TB371FC-OneUI9/releases?per_page=100";
+const API: &str = "https://api.github.com/repos/arkinu19/TB371FC-OneUI9/releases";
 const CATALOG_URL: &str =
     "https://raw.githubusercontent.com/arkinu19/TB371FC-OneUI9/main/flasher/catalog-v1.json";
 const RELEASES: &str = "https://github.com/arkinu19/TB371FC-OneUI9/releases/download";
 const MANIFEST: &str = "tb371fc-flash-v1.json";
 pub const PERIOD: Duration = Duration::from_secs(90);
 pub const MAX: usize = 100;
+const RELEASE_PAGE_SIZE: usize = 100;
+const MAX_RELEASE_PAGES: usize = 10;
+const MANIFEST_CACHE_ENTRIES: usize = RELEASE_PAGE_SIZE * MAX_RELEASE_PAGES;
 
 pub type Releases = HashMap<String, String>;
 #[derive(Debug, Default, PartialEq)]
 pub struct Feed {
+    pub partial: bool,
     pub items: Vec<Value>,
     pub tags: Releases,
 }
@@ -67,6 +74,7 @@ fn item(p: &Value) -> Option<()> {
         || !p["file"].as_str()?.ends_with(".zip")
         || !title(p["title"].as_str()?)
         || !valid_kind(kind(p))
+        || !valid_profile(p)
     {
         return None;
     }
@@ -91,6 +99,20 @@ fn item(p: &Value) -> Option<()> {
     Some(())
 }
 pub fn parse(data: &Value) -> Result<Vec<Value>> {
+    parse_inner(data, false)
+}
+
+pub fn test_catalog(dir: &Path) -> Result<Vec<Value>> {
+    let file = File::open(dir.join(MANIFEST))?;
+    let mut bytes = Vec::new();
+    file.take(512 * 1024 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > 512 * 1024 {
+        return Err("Catalog too large".into());
+    }
+    parse_inner(&serde_json::from_slice(&bytes)?, true)
+}
+
+fn parse_inner(data: &Value, local: bool) -> Result<Vec<Value>> {
     if data["schema"] != 1 || data["device"] != "TB371FC" {
         return Err("Unrecognized TB371FC catalog".into());
     }
@@ -104,7 +126,29 @@ pub fn parse(data: &Value) -> Result<Vec<Value>> {
             return Err("Invalid or duplicate TB371FC package".into());
         }
     }
+    if local
+        && (items.is_empty()
+            || items.len() > 16
+            || items.iter().any(|p| {
+                kind(p) != "kernel_edl"
+                    || p["size"].as_u64().unwrap() > G
+                    || !token(p["variant"].as_str().unwrap_or(""), 48)
+                    || !p["kota_sha256"].as_str().is_some_and(sha_text)
+                    || p["build"].as_u64().is_none()
+            }))
+    {
+        return Err("Expected signed test kernel package".into());
+    }
     let mut parsed = items.clone();
+    for p in &mut parsed {
+        p.as_object_mut().unwrap().remove("_sources");
+        p.as_object_mut().unwrap().remove("_whole_asset");
+        if local {
+            p["_local_test"] = true.into();
+        } else {
+            p.as_object_mut().unwrap().remove("_local_test");
+        }
+    }
     if parsed.iter().any(|p| kind(p) == "kernel_edl") {
         kernel_edl::attach_index(
             &mut parsed,
@@ -142,21 +186,49 @@ fn has_parts(release: &Value, p: &Value) -> bool {
         .enumerate()
         .all(|(i, h)| {
             let expected = format!("{name}.{:03}", i + 1);
-            let sum = format!("sha256:{}", h.as_str().unwrap());
-            let mut matching = assets.iter().filter(|a| a["name"] == expected);
-            matching.next().is_some_and(|a| {
-                a["state"] == "uploaded"
-                    && a["size"] == G.min(n - i as u64 * G)
-                    && a["digest"] == sum
-            }) && matching.next().is_none()
+            has_asset(
+                assets,
+                &expected,
+                G.min(n - i as u64 * G),
+                h.as_str().unwrap(),
+            )
         })
 }
+
+fn has_asset(assets: &[Value], name: &str, size: u64, digest: &str) -> bool {
+    let sum = format!("sha256:{digest}");
+    let mut matching = assets.iter().filter(|a| a["name"] == name);
+    matching
+        .next()
+        .is_some_and(|a| a["state"] == "uploaded" && a["size"] == size && a["digest"] == sum)
+        && matching.next().is_none()
+}
+
+// The boolean is true only for an unsplit ZIP. The asset digest then equals
+// the sole part digest and the downloader uses the same length/hash checks.
+fn matching_asset(release: &Value, p: &Value) -> Option<bool> {
+    if has_parts(release, p) {
+        return Some(false);
+    }
+    let parts = p["parts"].as_array()?;
+    if parts.len() != 1 {
+        return None;
+    }
+    has_asset(
+        release["assets"].as_array()?,
+        p["file"].as_str()?,
+        p["size"].as_u64()?,
+        parts[0].as_str()?,
+    )
+    .then_some(true)
+}
+
 pub fn match_assets(data: &Value, items: &[Value]) -> Releases {
     let mut found = Releases::new();
     for r in data.as_array().into_iter().flatten() {
         if let Some(tag) = release_tag(r) {
             for p in items {
-                if has_parts(r, p) {
+                if matching_asset(r, p).is_some() {
                     found
                         .entry(p["file"].as_str().unwrap().to_owned())
                         .or_insert_with(|| tag.to_owned());
@@ -167,11 +239,11 @@ pub fn match_assets(data: &Value, items: &[Value]) -> Releases {
     found
 }
 
-fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Vec<u8>> {
+fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Option<Vec<u8>>> {
     let mut c = cmd(r"C:\Windows\System32\curl.exe");
     c.args([
         "-q",
-        "-fsS",
+        "-sS",
         "--proto",
         "=https",
         "--proto-redir",
@@ -184,19 +256,32 @@ fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Vec<u8>> {
         "Cache-Control: no-cache",
         "-A",
         "TB371FC-Flash",
+        "--write-out",
+        "%{http_code}",
         "--url",
         url,
     ]);
     if redirects {
         c.args(["--location", "--max-redirs", "4"]);
     }
-    let o = c.output()?;
-    if !o.status.success() || o.stdout.len() as u64 > cap {
+    let mut o = c.output()?;
+    if !o.status.success() || o.stdout.len() < 3 || o.stdout.len() as u64 > cap + 3 {
         return Err("GitHub data not available".into());
     }
-    Ok(o.stdout)
+    let end = o.stdout.len() - 3;
+    match &o.stdout[end..] {
+        b"200" => {
+            o.stdout.truncate(end);
+            Ok(Some(o.stdout))
+        }
+        b"404" => Ok(None),
+        _ => Err("GitHub data not available".into()),
+    }
 }
-fn manifest(r: &Value, fetch: impl FnOnce(&str, u64) -> Result<Vec<u8>>) -> Result<Vec<Value>> {
+fn manifest(
+    r: &Value,
+    fetch: impl FnOnce(&str, u64, &str) -> Result<Vec<u8>>,
+) -> Result<Vec<Value>> {
     let tag = release_tag(r).ok_or("Unsupported release")?;
     let mut manifests = r["assets"]
         .as_array()
@@ -216,19 +301,26 @@ fn manifest(r: &Value, fetch: impl FnOnce(&str, u64) -> Result<Vec<u8>>) -> Resu
         .and_then(|s| s.strip_prefix("sha256:"))
         .filter(|s| sha_text(s))
         .ok_or("Invalid manifest digest")?;
-    let b = fetch(&format!("{RELEASES}/{tag}/{MANIFEST}"), n)?;
+    let b = fetch(&format!("{RELEASES}/{tag}/{MANIFEST}"), n, check)?;
     if b.len() as u64 != n || format!("{:x}", Sha256::digest(&b)) != check {
         return Err("Wrong manifest digest".into());
     }
     parse(&serde_json::from_slice(&b)?)
 }
-fn merge(feed: &mut Feed, r: &Value, items: Vec<Value>) {
+fn merge(
+    feed: &mut Feed,
+    r: &Value,
+    items: Vec<Value>,
+    base_names: &HashSet<String>,
+    conflicts: &mut HashSet<String>,
+) {
     let Some(tag) = release_tag(r) else {
         return;
     };
     for p in items {
         let name = p["file"].as_str().unwrap();
-        if !has_parts(r, &p) {
+        let key = name.to_ascii_lowercase();
+        if conflicts.contains(&key) || matching_asset(r, &p).is_none() {
             continue;
         }
         if let Some(old) = feed
@@ -240,70 +332,146 @@ fn merge(feed: &mut Feed, r: &Value, items: Vec<Value>) {
                 feed.tags
                     .entry(name.to_owned())
                     .or_insert_with(|| tag.to_owned());
+            } else if !base_names.contains(&key) {
+                feed.tags.remove(old["file"].as_str().unwrap());
+                conflicts.insert(key);
             }
             continue;
         }
-        if feed.items.len() < MAX {
-            feed.tags.insert(name.to_owned(), tag.to_owned());
-            feed.items.push(p);
-        }
+        feed.tags.insert(name.to_owned(), tag.to_owned());
+        feed.items.push(p);
     }
 }
 fn collect(
     base: Vec<Value>,
     releases: &Value,
-    mut read: impl FnMut(&str, u64) -> Result<Vec<u8>>,
+    mut read: impl FnMut(&str, u64, &str) -> Result<Vec<u8>>,
 ) -> Feed {
+    let base_names = base
+        .iter()
+        .map(|row| row["file"].as_str().unwrap().to_ascii_lowercase())
+        .collect();
+    let mut conflicts = HashSet::new();
     let mut feed = Feed {
+        partial: false,
         tags: match_assets(releases, &base),
         items: base,
     };
-    for r in releases
+    for r in releases.as_array().into_iter().flatten().filter(|r| {
+        release_tag(r).is_some()
+            && r["assets"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|a| a["name"] == MANIFEST))
+    }) {
+        if let Ok(m) = manifest(r, &mut read) {
+            merge(&mut feed, r, m, &base_names, &mut conflicts);
+        }
+    }
+    feed.items
+        .retain(|p| !conflicts.contains(&p["file"].as_str().unwrap().to_ascii_lowercase()));
+    let by_tag: HashMap<_, _> = releases
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|r| {
-            release_tag(r).is_some()
-                && r["assets"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|a| a["name"] == MANIFEST))
-        })
-        .take(10)
-    {
-        if let Ok(m) = manifest(r, &mut read) {
-            merge(&mut feed, r, m);
+        .filter_map(|release| release_tag(release).map(|tag| (tag, release)))
+        .collect();
+    for p in &mut feed.items {
+        let name = p["file"].as_str().unwrap();
+        if feed
+            .tags
+            .get(name)
+            .and_then(|tag| by_tag.get(tag.as_str()))
+            .and_then(|release| matching_asset(release, p))
+            == Some(true)
+        {
+            p["_whole_asset"] = true.into();
         }
     }
     feed
 }
+fn release_inventory(mut read_page: impl FnMut(usize) -> Result<Vec<Value>>) -> Result<Value> {
+    let mut inventory = Vec::new();
+    for page in 1..=MAX_RELEASE_PAGES {
+        let rows = read_page(page)?;
+        let count = rows.len();
+        if count > RELEASE_PAGE_SIZE {
+            return Err("Invalid GitHub releases page".into());
+        }
+        inventory.extend(rows);
+        if count < RELEASE_PAGE_SIZE {
+            let mut tags = HashSet::new();
+            if inventory
+                .iter()
+                .filter_map(release_tag)
+                .any(|tag| !tags.insert(tag))
+            {
+                return Err("Duplicate tag in GitHub release inventory".into());
+            }
+            return Ok(Value::Array(inventory));
+        }
+    }
+    Err("GitHub release inventory exceeds the supported page limit".into())
+}
+
+fn cached_manifest(url: &str, n: u64, digest: &str, seconds: u32) -> Result<Vec<u8>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(bytes) = cache
+        .lock()
+        .unwrap()
+        .get(digest)
+        .filter(|b| b.len() as u64 == n)
+    {
+        return Ok(bytes.clone());
+    }
+    if seconds == 0 {
+        return Err("Catalog time limit".into());
+    }
+    let bytes = blob(url, n, true, seconds)?.ok_or("Manifest unavailable")?;
+    if bytes.len() as u64 == n && format!("{:x}", Sha256::digest(&bytes)) == digest {
+        let mut cache = cache.lock().unwrap();
+        if cache.len() >= MANIFEST_CACHE_ENTRIES {
+            if let Some(key) = cache.keys().next().cloned() {
+                cache.remove(&key);
+            }
+        }
+        cache.insert(digest.to_owned(), bytes.clone());
+    }
+    Ok(bytes)
+}
+
 pub fn fetch() -> Result<Feed> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
-    let initial = blob(&format!("{CATALOG_URL}?fresh={stamp}"), 262144, false, 10)
-        .and_then(|b| parse(&serde_json::from_slice(&b)?));
-    let remote = blob(API, 12 * 1024 * 1024, false, 12)
-        .and_then(|b| Ok(serde_json::from_slice::<Value>(&b)?))
-        .and_then(|v| {
-            if v.is_array() {
-                Ok(v)
-            } else {
-                Err("Invalid GitHub releases response".into())
-            }
-        });
-    if initial.is_err() && remote.is_err() {
-        return Err("GitHub catalog unavailable".into());
+    let base = match blob(
+        &format!("{CATALOG_URL}?fresh={stamp}"),
+        512 * 1024,
+        false,
+        10,
+    )? {
+        Some(bytes) => parse(&serde_json::from_slice(&bytes)?)?,
+        None => Vec::new(),
+    };
+    let remote = release_inventory(|page| {
+        let url = format!("{API}?per_page={RELEASE_PAGE_SIZE}&page={page}");
+        let bytes =
+            blob(&url, 12 * 1024 * 1024, false, 12)?.ok_or("GitHub releases unavailable")?;
+        Ok(serde_json::from_slice::<Vec<Value>>(&bytes)?)
+    })?;
+    let limit = std::time::Instant::now() + Duration::from_secs(60);
+    let mut unavailable = false;
+    let mut feed = collect(base, &remote, |url, n, digest| {
+        let remaining = limit.saturating_duration_since(std::time::Instant::now());
+        let result = cached_manifest(url, n, digest, remaining.as_secs().min(5) as u32);
+        unavailable |= result.is_err();
+        result
+    });
+    feed.partial = unavailable;
+    if unavailable && feed.items.is_empty() {
+        return Err("GitHub release manifest download incomplete".into());
     }
-    // Do not quietly downgrade an existing good feed when one of its two sources is missing.
-    let base = initial?;
-    let remote = remote?;
-    let limit = std::time::Instant::now() + Duration::from_secs(18);
-    Ok(collect(base, &remote, |url, n| {
-        if std::time::Instant::now() >= limit {
-            return Err("Catalog time limit".into());
-        }
-        blob(url, n, true, 5)
-    }))
+    Ok(feed)
 }
 pub fn refresh() -> Receiver<Option<Feed>> {
     let (tx, rx) = mpsc::channel();
@@ -369,7 +537,7 @@ mod tests {
         let bytes = serde_json::to_vec(&doc(vec![p.clone()])).unwrap();
         let mut r = release(&p, &bytes);
         r["assets"][1]["browser_download_url"] = "https://untrusted.invalid/".into();
-        let f = collect(Vec::new(), &json!([r.clone()]), |url, n| {
+        let f = collect(Vec::new(), &json!([r.clone()]), |url, n, _| {
             assert_eq!(url, format!("{RELEASES}/new-firmware-2026/{MANIFEST}"));
             assert_eq!(n, bytes.len() as u64);
             Ok(bytes.clone())
@@ -378,11 +546,11 @@ mod tests {
         assert_eq!(f.tags.len(), 1);
         let mut invalid = bytes.clone();
         invalid[0] = b' ';
-        assert!(
-            collect(Vec::new(), &json!([r.clone()]), |_, _| Ok(invalid.clone()))
-                .items
-                .is_empty()
-        );
+        assert!(collect(Vec::new(), &json!([r.clone()]), |_, _, _| Ok(
+            invalid.clone()
+        ))
+        .items
+        .is_empty());
         for i in 0..4 {
             let mut rr = r.clone();
             match i {
@@ -391,9 +559,11 @@ mod tests {
                 2 => rr["prerelease"] = true.into(),
                 _ => rr["assets"][0]["size"] = 3.into(),
             }
-            assert!(collect(Vec::new(), &json!([rr]), |_, _| Ok(bytes.clone()))
-                .items
-                .is_empty());
+            assert!(
+                collect(Vec::new(), &json!([rr]), |_, _, _| Ok(bytes.clone()))
+                    .items
+                    .is_empty()
+            );
         }
     }
     #[test]
@@ -431,11 +601,72 @@ mod tests {
         replacement["title"] = "Danger of consent switch".into();
         let bytes = serde_json::to_vec(&doc(vec![replacement.clone()])).unwrap();
         let r = release(&replacement, &bytes);
-        let f = collect(
-            vec![original.clone()],
-            &json!([r]),
-            |_, _| Ok(bytes.clone()),
-        );
+        let f = collect(vec![original.clone()], &json!([r]), |_, _, _| {
+            Ok(bytes.clone())
+        });
         assert_eq!(f.items, [original]);
+    }
+
+    #[test]
+    fn single_zip_release_marks_only_verified_downloads() {
+        let mut row = entry("whole.zip");
+        row["_whole_asset"] = true.into();
+        assert!(parse(&doc(vec![row.clone()])).unwrap()[0]["_whole_asset"].is_null());
+        let bytes = serde_json::to_vec(&doc(vec![row.clone()])).unwrap();
+        let mut r = release(&row, &bytes);
+        r["assets"][0]["name"] = "whole.zip".into();
+        let valid = collect(Vec::new(), &json!([r.clone()]), |_, _, _| Ok(bytes.clone()));
+        assert_eq!(valid.items[0]["_whole_asset"], true);
+        r["assets"][0]["size"] = 3.into();
+        assert!(
+            collect(Vec::new(), &json!([r]), |_, _, _| Ok(bytes.clone()))
+                .items
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn finds_manifests_past_ten_and_on_later_pages() {
+        let row = entry("later.zip");
+        let bytes = serde_json::to_vec(&doc(vec![row.clone()])).unwrap();
+        let mut inventory = vec![Value::Null; RELEASE_PAGE_SIZE];
+        for (index, item) in inventory.iter_mut().take(11).enumerate() {
+            let mut r = release(&row, &bytes);
+            r["tag_name"] = format!("release-{index}").into();
+            r["assets"][0]["digest"] = Value::Null;
+            *item = r;
+        }
+        let release = release(&row, &bytes);
+        let remote = release_inventory(|page| match page {
+            1 => Ok(inventory.clone()),
+            2 => Ok(vec![release.clone()]),
+            _ => unreachable!(),
+        })
+        .unwrap();
+        let feed = collect(Vec::new(), &remote, |_, _, _| Ok(bytes.clone()));
+        assert_eq!(feed.items, [row]);
+    }
+
+    #[test]
+    fn conflicting_supplemental_packages_fail_closed() {
+        let row = entry("same.zip");
+        let mut other = entry("Same.zip");
+        other["title"] = "Other package".into();
+        let first = serde_json::to_vec(&doc(vec![row.clone()])).unwrap();
+        let second = serde_json::to_vec(&doc(vec![other.clone()])).unwrap();
+        let mut newer = release(&other, &second);
+        newer["tag_name"] = "another-release".into();
+        let feed = collect(
+            Vec::new(),
+            &json!([release(&row, &first), newer]),
+            |url, _, _| {
+                Ok(if url.contains("/another-release/") {
+                    second.clone()
+                } else {
+                    first.clone()
+                })
+            },
+        );
+        assert!(feed.items.is_empty() && feed.tags.is_empty());
     }
 }

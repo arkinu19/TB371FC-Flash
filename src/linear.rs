@@ -153,6 +153,16 @@ fn line(ui: &mut Ui, r: Rect, text: impl Into<String>, size: f32, c: Color32, bo
     );
 }
 fn button(ui: &mut Ui, r: Rect, title: String, enabled: bool, accent: bool) -> bool {
+    sized_button(ui, r, title, enabled, accent, None)
+}
+fn sized_button(
+    ui: &mut Ui,
+    r: Rect,
+    title: String,
+    enabled: bool,
+    accent: bool,
+    font_size: Option<f32>,
+) -> bool {
     let mut child = ui.new_child(
         UiBuilder::new()
             .id_salt((r.min.x as i32, r.min.y as i32, "action"))
@@ -162,9 +172,11 @@ fn button(ui: &mut Ui, r: Rect, title: String, enabled: bool, accent: bool) -> b
     child.shrink_clip_rect(r.expand(1.));
     child.spacing_mut().interact_size.y = r.height();
     child.spacing_mut().button_padding = vec2(5., 1.);
-    let mut b = Button::new(RichText::new(&title).color(if enabled { TEXT } else { SOFT }))
-        .truncate()
-        .min_size(r.size());
+    let mut label = RichText::new(&title).color(if enabled { TEXT } else { SOFT });
+    if let Some(size) = font_size {
+        label = label.size(size);
+    }
+    let mut b = Button::new(label).truncate().min_size(r.size());
     if accent && enabled {
         b = b
             .fill(PRIMARY)
@@ -223,6 +235,7 @@ fn icon(ui: &Ui, at: egui::Pos2, page: usize, c: Color32) {
 impl App {
     pub(super) fn clear_consent(&mut self) {
         self.ack = false;
+        self.kernel_base = None;
         self.confirm.clear();
         self.review = false;
     }

@@ -1,4 +1,49 @@
-# TB371FC Flash v1.1.0 · 커널 EDL 패치
+# TB371FC Flash v1.4.0 · 커널 EDL 패치
+
+TB371FC Kernel Maker
+1. TB371FC-KernelMaker.exe를 실행하면 work/kernel-v3 아래에서 boot.img, vbmeta.img, receipt.json이 갖춰진 폴더를 찾습니다. 다른 위치는 폴더 선택으로 지정합니다.
+2. 목록에서 버전, 커널 종류, 빌드 번호, 설치 기반과 원본 경로를 확인합니다. 제작 가능은 입력 형식이 맞는다는 뜻입니다. AVB 검증을 마친 신뢰할 수 있는 빌드만 선택하세요.
+3. 서명 및 패키지 만들기를 누르고 확인합니다. 기존 Windows 커널 목록 서명 키가 필요하며 키를 새로 만들지 않습니다. 결과는 packages/Test-Kernels에 따로 저장합니다.
+4. Flash에서 열기를 누르면 해당 패키지가 선택됩니다. 생성과 열기만으로 기기에 기록하지 않습니다. 실제 전송은 별도 동의가 필요합니다.
+실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
+
+제작 도구 소스는 maker.py와 discover.py입니다. kernel-edl에서 빌드할 때는 Python 3.13, tkinter, cryptography, PyInstaller를 사용합니다.
+
+```powershell
+python -m PyInstaller --onefile --windowed --name TB371FC-KernelMaker --add-data "kernel-public.txt;." --add-data "kernel-public.blob;." maker.py
+```
+
+## v1.3.2 로컬 테스트 커널
+
+Flash → 커널 설치 → 출처 → 테스트 커널 · 로컬에서 tb371fc-flash-v1.json과 .zip.001이 함께 있는 폴더 경로를 붙여넣고 새로고침합니다. [TEST] 표시의 종류, 빌드 번호, 설치 기반을 확인하고 병합 및 검증을 누릅니다. 검증 작업은 기기를 변경하지 않습니다. 설치는 별도의 EDL 확인이 필요합니다.
+
+Android에서 시작할 때는 USB 디버깅을 승인한 TB371FC 한 대, 부팅 완료, 잠금 상태, 검증된 A 슬롯이 필요합니다. OTA 작업을 마치고 백업하세요. 설치 기반을 확인하고 동의란에 체크하면 별도 문구 입력 없이 진행할 수 있습니다. 여러 기반이 있는 패키지에서 자동 인식이 실패하면 실제 설치 이력으로 확인한 기반을 클릭하세요. 기반을 잘못 지정하면 부팅할 수 없습니다. 복구 시 GitHub Releases에서 호환되는 정식 커널 EDL을 선택합니다. 이미 9008에 연결된 경우에는 TB371FC A 슬롯인지 직접 확인하세요. 모델과 활성 슬롯은 자동 확인할 수 없습니다. 서명된 커널 EDL을 선택하고 동의 후 COM 포트를 확인하면 재부팅 없이 현재 boot_a와 vbmeta_a를 읽습니다. 두 해시가 서명 목록의 동일한 조합과 일치할 때만 해당 기반의 두 파티션을 기록하고 재부팅합니다. 읽은 해시는 패키지 폴더의 kernel-before-*.log에 남습니다. 기존 테스트 커널 폴더를 보존하세요.
+
+### 제작자용
+
+Python 3.10 이상 및 cryptography가 필요합니다. 아래 명령은 소스 루트 기준입니다. 출력 폴더는 매번 새 경로를 사용합니다.
+
+이미 서명된 KOTA3 및 .kota가 있다면 아래처럼 바로 변환합니다.
+
+```powershell
+python kernel-edl/build.py kernel_manifest.kmi flash-test21 --family nonroot --build 21 --kota TB371FC-nonroot.kota
+```
+
+새 AVB 검증 완료 이미지 쌍은 아래 예시처럼 준비합니다. 입력 폴더에 boot.img, vbmeta.img, receipt.json이 필요합니다. 기반, 종류, 빌드 번호, 커널 버전 문자열은 실제 빌드에 맞게 바꿉니다. 이 도구는 영수증과 크기, 해시를 대조합니다. 원본 빌드의 AVB 검증을 먼저 마쳐야 합니다.
+
+```powershell
+python kernel-edl/prepare_test.py ../kernel-v3/v3.2/nonroot/r93 test27 --base r93 --family nonroot --build 27 --version '#27 SMP PREEMPT Fri Dec 18 22:21:55 +0900 2026'
+```
+
+생성된 test27/index.txt의 대상과 해시를 검토한 후 기존 커널 목록 서명 절차로 test27/kernel_manifest.kmi를 생성합니다. 프로젝트의 서명 담당 환경에서는 기존 ../r10-qa07/sign.ps1에 test27의 절대 경로를 전달합니다. 키와 서명기는 배포본에 포함하지 않습니다. 그 다음 아래 명령으로 변환합니다.
+
+```powershell
+python kernel-edl/build.py test27/kernel_manifest.kmi flash-test27 --family nonroot --build 27 --kota test27/TB371FC-nonroot.kota
+```
+
+flash-test27 폴더를 Flash에 지정합니다. 공개 업로드는 필요 없습니다. 기존 서명키, KOTA3 형식, 지원 기반(r5/r43/r7/r93), boot_a 및 vbmeta_a 배치를 유지하면 이후 빌드도 같은 방식으로 추가할 수 있습니다.
+
+
 
 [EDL 릴리즈](https://github.com/arkinu19/TB371FC-OneUI9/releases/tag/kernel-edl-2) · [원본 Kernel OTA 2](https://github.com/arkinu19/TB371FC-OneUI9-OTA/releases/tag/kernel-ota-2)
 
@@ -11,7 +56,13 @@
 
 중요한 데이터를 백업하고 진행 중인 OTA 작업을 마치세요. Android 부팅 후 USB 디버깅을 승인한 TB371FC 한 대만 연결합니다. Flash 탭에서 **GitHub Releases**를 선택하고 커널 이름을 확인한 뒤 다운로드와 검증을 진행하세요. EDL 전송은 별도 확인이 필요합니다. 전송 중 연결을 유지하세요. 실기기 EDL 전송 및 부팅은 이 버전의 PC 시험 범위에 포함되지 않았습니다.
 
-Flash는 부트로더가 잠긴 상태에서 정상적으로 검증된 A 슬롯과 현재 커널 버전을 확인합니다. 부팅 정보가 서명 목록과 일치하면 설치 기반에 따라 r5, r43, r7, r93 중 하나를 선택합니다. ROM 표시 이름만으로 기반을 선택하지 마세요. 알 수 없는 조합, 동일 커널 재설치, 수동 9008 연결은 거부됩니다. 각 XML은 boot_a와 vbmeta_a만 기록합니다. 커널 교체는 ROM을 업그레이드하거나 KernelSU 앱과 모듈을 설치하지 않습니다.
+정식 커널 EDL 복구 (v1.3.1)
+Android 부팅 완료, USB 디버깅 승인, 잠긴 부트로더와 정상 검증된 A 슬롯이 필요합니다. OTA 진행 중에는 사용하지 마세요.
+GitHub 목록에서 ROM에 맞는 정식 커널 EDL을 선택합니다. 기존 순정 커널 복원 메뉴와 별개입니다.
+자동을 선택하면 서명 목록에서 현재 부팅 정보로 기반을 찾습니다. 같은 버전이나 목록에 게시된 이전 버전도 설치할 수 있습니다.
+미등록 테스트 커널이면 실제 설치 기반을 확인하고 해당 항목을 선택합니다.
+
+설치 기반을 모르면 진행하지 마세요. 대상 패키지의 서명 목록, 이미지 해시 및 기록 범위 검증은 유지됩니다.
 
 ![Flash v1.1.0의 커널 패치 4종 미리보기](flash-ko.png)
 
@@ -39,4 +90,4 @@ cargo test --locked prepare_four_kernel_archives -- --ignored
 
 ## English
 
-Finish pending updates and back up the tablet. Use Flash v1.1.0 with one authorized TB371FC running Android. The program requires a locked, verified slot A and a known boot digest and kernel version. It selects one matching pair from the four installation bases. Only boot_a and vbmeta_a are written. Manual 9008 entry and reinstalling the current kernel are blocked. The PC tests cover package selection and extraction. Hardware flashing and boot were not tested for this release.
+Finish pending updates and back up the tablet. Use Flash v1.1.0 with one authorized TB371FC running Android. The program requires a locked, verified slot A and a known boot digest and kernel version. It selects one matching pair from the four installation bases. Only boot_a and vbmeta_a are written. For recovery on an attached 9008 device, confirm TB371FC slot A and the COM port. The installed boot and vbmeta hashes must match a signed pair. The PC tests cover package selection and extraction. Hardware flashing and boot were not tested for this release.

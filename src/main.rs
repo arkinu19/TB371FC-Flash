@@ -33,21 +33,9 @@ const G: u64 = 1 << 30;
 fn kind(p: &Value) -> &str {
     p["kind"].as_str().unwrap_or("")
 }
-fn valid_kind(k: &str) -> bool {
-    matches!(
-        k,
-        "oneui_r5_full"
-            | "zui_full"
-            | "oneui_full"
-            | "r7_update"
-            | "r7_delta"
-            | "r6_update"
-            | "r6_delta"
-            | "kernel_su"
-            | "kernel_edl"
-            | "stock_kernel"
-    )
-}
+mod delta;
+mod profile;
+use profile::{package_category, rom_programs, set_boot_lun_one, valid_kind, valid_profile};
 #[cfg(test)]
 fn catalog() -> Vec<Value> {
     releases::parse(&serde_json::from_str(include_str!("catalog_test_fixture.json")).unwrap())
@@ -195,8 +183,13 @@ fn obtain(p: &Value, dir: &Path, tx: &Tx, dl: &download::Job) -> Result<PathBuf>
             if !local.exists() {
                 let tag = resolved.as_deref().ok_or("미게시")?;
                 let tmp = dir.join(format!("{part}.partial"));
+                let asset = if i == 0 && parts.len() == 1 && p["_whole_asset"] == true {
+                    name
+                } else {
+                    part.as_str()
+                };
                 let url = format!(
-                    "https://github.com/arkinu19/TB371FC-OneUI9/releases/download/{tag}/{part}"
+                    "https://github.com/arkinu19/TB371FC-OneUI9/releases/download/{tag}/{asset}"
                 );
                 let part_info = download::Part {
                     before: i as u64 * G,
@@ -231,23 +224,6 @@ fn obtain(p: &Value, dir: &Path, tx: &Tx, dl: &download::Job) -> Result<PathBuf>
         out.persist_noclobber(&path)?;
     }
     Ok(path)
-}
-fn xml(k: &str) -> String {
-    match k {
-        "oneui_r5_full" | "zui_full" | "oneui_full" => ["rawprogram", "patch"]
-            .into_iter()
-            .flat_map(|s| (0..6).map(move |j| format!("{s}{j}.xml")))
-            .collect::<Vec<_>>()
-            .join(","),
-        "kernel_su" => "rawprogram_ksu.xml".into(),
-        "kernel_edl" => kernel_edl::XMLS.into(),
-        "stock_kernel" => stock_kernel::XMLS.into(),
-        "r7_update" => "rawprogram_r7_update.xml,patch4.xml".into(),
-        "r7_delta" => "rawprogram_r7_delta.xml,patch4.xml".into(),
-        "r6_update" => "rawprogram_r6_update.xml,patch4.xml".into(),
-        "r6_delta" => "rawprogram_r6_delta.xml,patch4.xml".into(),
-        _ => String::new(),
-    }
 }
 const LOADER: &str = "prog_firehose_ddr.elf";
 const FLASH_TOOLS: [(&str, &str); 4] = [
@@ -287,22 +263,33 @@ fn prepare(
     tx: &Tx,
     dl: &download::Job,
 ) -> Result<(Option<tempfile::TempDir>, PathBuf)> {
-    let program = xml(kind(p));
+    let program = kernel_edl::programs(p);
     if program.is_empty() {
         return Err("Unknown flashing profile".into());
     }
-    if let Some(root) = prepared::find(p, dir) {
-        note(tx, 0., "검증된 압축 해제 파일 재사용");
-        return Ok((None, root));
+    if p["_local_test"] != true {
+        if let Some(root) = prepared::find(p, dir) {
+            note(tx, 0., "검증된 압축 해제 파일 재사용");
+            return Ok((None, root));
+        }
     }
     let path = obtain(p, dir, tx, dl)?;
     let mut z = zip::ZipArchive::new(verify(p, &path, tx)?)?;
-    let stage = tempfile::Builder::new()
-        .prefix(&format!("prepared-{}-", p["file"].as_str().unwrap()))
-        .tempdir_in(dir)?;
+    // The bundled 2019 loader cannot open long Win32 paths. Local kernels
+    // are never cached, so keep their staging tree independent of the ZIP path.
+    let stage = if p["_local_test"] == true {
+        tempfile::tempdir()?
+    } else {
+        tempfile::Builder::new()
+            .prefix(&format!("prepared-{}-", p["file"].as_str().unwrap()))
+            .tempdir_in(dir)?
+    };
     let dest = stage.path();
     let root = dest.join(p["root"].as_str().unwrap());
     let count = z.len();
+    if p["_local_test"] == true && count > 3 * program.split(',').count() + 12 {
+        return Err("Unexpected test package entries".into());
+    }
     for j in 0..count {
         let mut f = z.by_index(j)?;
         let rel = f.enclosed_name().ok_or("잘못된 ZIP 경로")?;
@@ -320,9 +307,13 @@ fn prepare(
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
             || !(matches!(ext, "img" | "bin" | "mbn" | "elf")
+                || (kind(p) == "edl_delta" && profile::raw_name(name))
                 || program.split(',').any(|allowed| allowed == name))
         {
             continue;
+        }
+        if p["_local_test"] == true && f.size() > 100663296 {
+            return Err("Oversize test image".into());
         }
         fs::create_dir_all(target.parent().unwrap())?;
         note(
@@ -333,7 +324,14 @@ fn prepare(
                 target.file_name().unwrap().to_string_lossy()
             ),
         );
-        io::copy(&mut f, &mut File::create_new(target)?)?;
+        if p["_local_test"] == true {
+            let size = f.size();
+            if io::copy(&mut f.take(size + 1), &mut File::create_new(target)?)? != size {
+                return Err("Test image length mismatch".into());
+            }
+        } else {
+            io::copy(&mut f, &mut File::create_new(target)?)?;
+        }
     }
     for name in program.split(',') {
         if !root.join("image").join(name).is_file() {
@@ -342,6 +340,12 @@ fn prepare(
     }
     if kind(p) == "kernel_edl" {
         kernel_edl::verify_images(p, &root.join("image"))?;
+        if p["_local_test"] == true {
+            return Ok((Some(stage), root));
+        }
+    }
+    if kind(p) == "edl_delta" {
+        delta::validate(&root.join("image"))?;
     }
     if prepared::save(p, dest).is_ok() {
         let _ = stage.keep();
@@ -362,34 +366,6 @@ fn edl_prompt(authorized: bool) -> &'static str {
         "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)"
     }
 }
-// Boot-LUN selection is part of the bundled R10 Full flasher's verified profile,
-// not part of the generic One UI Full format. Bind the new behavior to every
-// chunk checked by verify() or recorded by the protected prepared receipt.
-const R10_FULL_PARTS: [&str; 6] = [
-    "ab04648705a1544ca888653825cc6446139e0f7709e021111d02072f563a01f4",
-    "f561d2a148eca9d1822aeeee5daf63ac24f5641c9deee8cd211265f90b2aebc2",
-    "66ad48391cc255dbeba02b13c6ce39a97da84f0659c67f70dd315955c24bec85",
-    "6b642ab3f3a2cf9e5f6fc183dda2890dfe500683adaf09adb1fa491f9f85e2fd",
-    "36eefbeb5b6f6e78e72f1ffd42b9631c8b4204b503f078a0d73fc92ed289cc6e",
-    "0ca5e17762574321867dd98965be92f052cfc4835cb3a7a61c2d0ed8a823556d",
-];
-
-fn set_boot_lun_one(p: &Value) -> bool {
-    kind(p) == "oneui_r5_full"
-        || (kind(p) == "oneui_full"
-            && p["model"] == "TB371FC"
-            && p["file"] == "TB371FC_OneUI9.0_R10_EDL_Full.zip"
-            && p["root"] == "tb371fc-edl-r10"
-            && p["size"].as_u64() == Some(6_314_135_540)
-            && p["parts"].as_array().is_some_and(|parts| {
-                parts.len() == R10_FULL_PARTS.len()
-                    && parts
-                        .iter()
-                        .zip(R10_FULL_PARTS)
-                        .all(|(part, expected)| part.as_str() == Some(expected))
-            }))
-}
-
 fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String> {
     let mut args = vec![
         format!("--port={port}"),
@@ -403,8 +379,73 @@ fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String
     if set_boot_lun_one(p) {
         args.push("--setactivepartition=1".into());
     }
-    args.push("--reset".into());
+    if kind(p) != "edl_delta" {
+        args.push("--reset".into());
+    }
     args
+}
+
+// Keep loader arguments short even when the cache is under a long Unicode path.
+// Disposable cwd is a sibling of image, so logs never affect the cache receipt.
+const IMAGE_PATH: &str = r"..\image";
+fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx) -> Result<tempfile::TempDir> {
+    let work = tempfile::tempdir_in(firmware)?;
+    installed_tools(work.path())?;
+    if p["_local_test"] == true || package_category(p) == 0 {
+        check_loader(p, work.path(), tx)?;
+    }
+    Ok(work)
+}
+fn check_loader(p: &Value, root: &Path, tx: &Tx) -> Result<()> {
+    use std::process::Stdio;
+    note(tx, 0., "EDL 전환 전 XML 및 이미지 경로 검사 중");
+    let names = kernel_edl::programs(p);
+    let groups: Vec<&str> = if package_category(p) == 0 {
+        vec![names.as_str()]
+    } else {
+        names.split(',').collect()
+    };
+    for xml in groups {
+        let log = root.join("simulation.log");
+        let mut child = cmd(root.join("tools/fh_loader.exe"))
+            .current_dir(root)
+            .args([
+                "--simulate",
+                "--memoryname=ufs",
+                "--noprompt",
+                "--showpercentagecomplete",
+                "--zlpawarehost=1",
+            ])
+            .arg(format!("--search_path={IMAGE_PATH}"))
+            .arg(format!("--sendxml={xml}"))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(File::create(&log)?)
+            .spawn()?;
+        let start = std::time::Instant::now();
+        let status = loop {
+            if let Some(exit) = child.try_wait()? {
+                break exit;
+            }
+            if start.elapsed()
+                > Duration::from_secs(if package_category(p) == 0 { 300 } else { 30 })
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("PC 파일 검사 시간 초과 · 기기에 전송하지 않았습니다.".into());
+            }
+            thread::sleep(Duration::from_millis(40));
+        };
+        let text = String::from_utf8_lossy(&fs::read(&log)?).into_owned();
+        if !status.success()
+            || !text.contains("COM PORT NOT OPENED")
+            || !text.contains("{All Finished Successfully}")
+            || text.contains("{ERROR:")
+        {
+            return Err(format!("PC 파일 검사 실패 · {xml} 및 이미지 경로를 확인하세요. 기기에 전송하지 않았습니다.").into());
+        }
+    }
+    Ok(())
 }
 
 fn flash(
@@ -413,23 +454,25 @@ fn flash(
     tx: &Tx,
     dl: &download::Job,
     prompts: &Sender<manual_port::Prompt>,
+    recovery: Option<&str>,
 ) -> Result<String> {
-    let session = flash_session::Plan::capture(flash_session::requires_adb(kind(p)))?;
+    let session = flash_session::Plan::capture(kind(p))?;
     let (temporary, firmware) = prepare(p, dir, tx, dl)?;
     let img = firmware.join("image");
-    // Keep executables and tool output out of the reusable firmware tree.
-    let run_dir = tempfile::tempdir_in(dir)?;
+    let run_dir = loader_workspace(p, &firmware, tx)?;
     let root = run_dir.path();
-    installed_tools(root)?;
     let tools = root.join("tools");
+    if kind(p) == "edl_delta" {
+        delta::validate(&img)?;
+    }
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
-    let (target, program) = session.connect(p, tx)?;
+    let (target, mut program) = session.connect(p, tx, recovery)?;
     if manual {
         manual_port::confirm(prompts, &target, tx)?;
     }
     let port = format!(r"\\.\{}", target.port);
     flash_session::before_transfer(&target)?;
-    let loader = tools.join(LOADER);
+    let loader = Path::new("tools").join(LOADER);
     note(tx, 0.05, "9008 연결됨 · Firehose 로더 전송 중");
     transfer_watch::sahara(
         cmd(tools.join("QSaharaServer.exe"))
@@ -438,9 +481,24 @@ fn flash(
         tx,
     )?;
     thread::sleep(Duration::from_secs(2));
+    if manual && kind(p) == "kernel_edl" {
+        flash_session::before_transfer(&target)?;
+        program = kernel_edl::read_and_route(p, recovery, &tools, &port, dir, tx)?;
+    }
+    if kind(p) == "edl_delta" {
+        flash_session::before_transfer(&target)?;
+        program = delta::select(&img, &delta::read(&tools, &port, tx, false)?)?;
+        note(tx, 0.09, format!("EDL · {program}"));
+    }
     let mut fh = cmd(tools.join("fh_loader.exe"));
     fh.current_dir(root)
-        .args(firehose_args(p, &port, &img, &program));
+        .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &program));
+    if kind(p) == "kernel_edl" {
+        if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
+            return Err("Invalid kernel XML".into());
+        }
+        kernel_edl::verify_images(p, &img)?;
+    }
     if temporary.is_none() && !prepared::valid(p, &firmware) {
         return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
     }
@@ -453,6 +511,20 @@ fn flash(
             .as_nanos()
     ));
     transfer_watch::write(&mut fh, &log, tx)?;
+    if kind(p) == "edl_delta" {
+        flash_session::before_transfer(&target)?;
+        delta::verify_after(&img, &delta::read(&tools, &port, tx, true)?)?;
+        flash_session::before_transfer(&target)?;
+        run(cmd(tools.join("fh_loader.exe"))
+            .current_dir(root)
+            .arg(format!("--port={port}"))
+            .args([
+                "--memoryname=ufs",
+                "--noprompt",
+                "--zlpawarehost=1",
+                "--reset",
+            ]))?;
+    }
     Ok(format!(
         "EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그 {}",
         log.display()
@@ -465,10 +537,16 @@ fn task(
     tx: &Tx,
     dl: &download::Job,
     prompts: &Sender<manual_port::Prompt>,
+    recovery: Option<&str>,
 ) -> Result<String> {
     match action {
         0 => {
             let p = item.as_ref().ok_or("No verified firmware selection")?;
+            if p["_local_test"] == true {
+                let (_stage, root) = prepare(p, &dir, tx, dl)?;
+                loader_workspace(p, &root, tx)?;
+                return Ok(format!("검증 완료 · {}", p["title"]));
+            }
             let path = obtain(p, &dir, tx, dl)?;
             verify(p, &path, tx)?;
             Ok(format!("검증 완료 · {}", path.display()))
@@ -479,6 +557,7 @@ fn task(
             tx,
             dl,
             prompts,
+            recovery,
         ),
         2 => {
             let a = devices(false)?;
@@ -613,6 +692,9 @@ struct App {
     driver: Option<edl::Driver>,
     state: Option<monitor::State>,
     feed: Option<Receiver<Option<releases::Feed>>>,
+    test_dir: String,
+    test_items: Vec<Value>,
+    test_error: String,
     items: Vec<Value>,
     catalog_page: usize,
     refresh_due: std::time::Instant,
@@ -627,6 +709,7 @@ struct App {
     pick: usize,
     tab: usize,
     dir: String,
+    kernel_base: Option<String>,
     confirm: String,
     ack: bool,
     status: String,
@@ -640,15 +723,23 @@ impl App {
         {
             return;
         }
-        if n > 6 || (n == 1 && self.driver != Some(edl::Driver::Ready)) {
+        if n > 6 || (n == 1 && (!self.ack || self.driver != Some(edl::Driver::Ready))) {
             return;
         }
+        let recovery = self.kernel_base.take();
         // Capture the exact item and release before starting the worker.
         let item = if n <= 1 {
-            let Some(p) = self.items.get(self.pick) else {
+            let Some(p) = (if self.filter == 3 {
+                &self.test_items
+            } else {
+                &self.items
+            })
+            .get(self.pick) else {
                 return;
             };
-            Some(p.clone())
+            let mut selected = p.clone();
+            kernel_edl::bind_sources(&mut selected, &self.items);
+            Some(selected)
         } else {
             None
         };
@@ -697,9 +788,14 @@ impl App {
         if self.scan_paused {
             self.scan = None;
         }
-        let dir = PathBuf::from(&self.dir);
+        let dir = PathBuf::from(if n <= 1 && self.filter == 3 {
+            &self.test_dir
+        } else {
+            &self.dir
+        });
         let tag = item
             .as_ref()
+            .filter(|p| p["_local_test"] != true)
             .and_then(|p| self.remote.as_ref()?.get(p["file"].as_str()?).cloned());
         let dl = download::Job::new(tag);
         self.download = dl.clone();
@@ -710,7 +806,7 @@ impl App {
                 sn::submit(token, link, &tx, lang);
                 return;
             }
-            match task(n, item, dir, &tx, &dl, &prompts) {
+            match task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref()) {
                 Err(_) if dl.stopped() => note(&tx, 0., download::stopped_label(lang)),
                 Ok(s) => note(&tx, 1., s),
                 Err(e) => note(&tx, -1., format!("중단 · {e}")),
@@ -818,21 +914,32 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(250));
             if self.worker.is_none() {
                 match rx.try_recv() {
+                    Ok(Some(feed)) if feed.partial && !self.items.is_empty() => {
+                        self.history
+                            .push("GitHub", "일부 목록 조회 실패 · 기존 목록 유지");
+                        self.feed = None;
+                    }
                     Ok(Some(feed)) => {
+                        if feed.partial {
+                            self.history
+                                .push("GitHub", "일부 목록 조회 실패 · 새로고침하세요");
+                        }
                         let changed =
                             self.items != feed.items || self.remote.as_ref() != Some(&feed.tags);
                         if changed {
-                            let prior = self.items.get(self.pick).and_then(|p| {
-                                feed.items
-                                    .iter()
-                                    .position(|candidate| candidate["file"] == p["file"])
-                            });
-                            self.pick = prior.unwrap_or(0);
-                            if prior.is_none() {
-                                self.catalog_page = 0;
-                            }
-                            if matches!(self.tab, 0 | 3) {
-                                self.clear_consent();
+                            if self.filter != 3 {
+                                let prior = self.items.get(self.pick).and_then(|p| {
+                                    feed.items
+                                        .iter()
+                                        .position(|candidate| candidate["file"] == p["file"])
+                                });
+                                self.pick = prior.unwrap_or(0);
+                                if prior.is_none() {
+                                    self.catalog_page = 0;
+                                }
+                                if matches!(self.tab, 0 | 3) {
+                                    self.clear_consent();
+                                }
                             }
                             self.history.push(
                                 "GitHub",
@@ -1069,6 +1176,39 @@ fn localized_fonts(mut fonts: egui::FontDefinitions, lang: usize) -> egui::FontD
     fonts
 }
 fn main() -> Result<()> {
+    if let Some(path) = std::env::args()
+        .nth(1)
+        .and_then(|v| v.strip_prefix("--check-manifest=").map(str::to_owned))
+    {
+        let path = Path::new(&path).canonicalize()?;
+        let dir = path.parent().ok_or("No manifest directory")?;
+        let packages = releases::parse(&serde_json::from_slice(&fs::read(&path)?)?)?;
+        if packages.is_empty() {
+            return Err("Empty manifest".into());
+        }
+        let (tx, _rx) = mpsc::channel();
+        let mut checked = Vec::new();
+        for p in &packages {
+            let (_stage, root) = prepare(p, dir, &tx, &Default::default())?;
+            verify(p, &dir.join(p["file"].as_str().unwrap()), &tx)?;
+            let image = root.join("image");
+            if kind(p) == "edl_delta" {
+                delta::validate(&image)?;
+            }
+            if kind(p) == "kernel_edl" {
+                kernel_edl::verify_images(p, &image)?;
+            }
+            if package_category(p) == 0 {
+                loader_workspace(p, &root, &tx)?;
+            }
+            checked.push(serde_json::json!({"file":p["file"],"category":package_category(p),"programs":kernel_edl::programs(p)}));
+        }
+        fs::write(
+            dir.join("flash-check.json"),
+            serde_json::to_vec_pretty(&checked)?,
+        )?;
+        return Ok(());
+    }
     if let Some(arg) = std::env::args()
         .nth(1)
         .filter(|a| a.starts_with("--catalog-report="))
@@ -1108,7 +1248,7 @@ fn main() -> Result<()> {
                 "{} OK {} {}",
                 i,
                 root.file_name().unwrap().to_string_lossy(),
-                xml(kind(&p))
+                kernel_edl::programs(&p)
             )?;
         }
         return Ok(());
@@ -1140,6 +1280,17 @@ fn main() -> Result<()> {
     });
     let preview = std::env::args().any(|s| s == "--preview");
     let inert = preview || std::env::args().any(|s| s == "--ui-smoke");
+    // Kernel Maker can open a package, never confirm an operation.
+    let test_preview = std::env::args().find_map(|arg| {
+        let prefix = if inert {
+            "--preview-test-dir="
+        } else {
+            "--test-dir="
+        };
+        arg.strip_prefix(prefix)
+            .filter(|s| Path::new(s).is_absolute() && !s.starts_with(r"\\"))
+            .map(str::to_owned)
+    });
     let preview_items = if inert {
         std::env::args()
             .find_map(|a| a.strip_prefix("--preview-catalog=").map(str::to_owned))
@@ -1150,7 +1301,15 @@ fn main() -> Result<()> {
     } else {
         Vec::new()
     };
-    let preview_pick = if preview && std::env::args().any(|s| s == "--preview-stock-kernel") {
+    let preview_pick = if let Some(c) = std::env::args()
+        .find_map(|a| a.strip_prefix("--preview-category=")?.parse::<usize>().ok())
+        .filter(|_| preview)
+    {
+        preview_items
+            .iter()
+            .position(|p| package_category(p) == c)
+            .unwrap_or(0)
+    } else if preview && std::env::args().any(|s| s == "--preview-stock-kernel") {
         preview_items
             .iter()
             .position(|p| kind(p) == "stock_kernel")
@@ -1259,7 +1418,7 @@ fn main() -> Result<()> {
                 sn: Default::default(),
                 link: None,
                 review: preview && std::env::args().any(|s| s == "--preview-dialog"),
-                filter: 0,
+                filter: if test_preview.is_some() { 3 } else { 0 },
                 scan: None,
                 scan_due: std::time::Instant::now(),
                 scan_paused: false,
@@ -1282,6 +1441,12 @@ fn main() -> Result<()> {
                 } else {
                     0
                 },
+                test_items: test_preview
+                    .as_ref()
+                    .and_then(|dir| releases::test_catalog(Path::new(dir)).ok())
+                    .unwrap_or_default(),
+                test_dir: test_preview.unwrap_or_default(),
+                test_error: String::new(),
                 items: preview_items,
                 refresh_due: std::time::Instant::now() + releases::PERIOD,
                 remote: None,
@@ -1306,6 +1471,7 @@ fn main() -> Result<()> {
                     3
                 },
                 dir: packages.display().to_string(),
+                kernel_base: None,
                 confirm: String::new(),
                 ack: false,
                 status: "작업 대기 중".into(),
@@ -1321,6 +1487,18 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn all_loaders_use_short_search_path() {
+        let p = serde_json::json!({"kind":"kernel_edl","_local_test":true});
+
+        let args = firehose_args(
+            &p,
+            "dummy",
+            Path::new(IMAGE_PATH),
+            "rawprogram_kernel_r93.xml",
+        );
+        assert_eq!(args[1], r"--search_path=..\image");
+    }
     fn r10_release_fixture() -> Value {
         // github.com/arkinu19/TB371FC-OneUI9/releases/tag/oneui9-edl-r10
         let manifest = serde_json::from_str(include_str!("r10_release_test_fixture.json")).unwrap();
@@ -1340,7 +1518,7 @@ mod tests {
                     &p,
                     r"\\.\COM123",
                     Path::new(r"C:\firmware folder\image"),
-                    &xml(kind(&p)),
+                    &kernel_edl::programs(&p),
                 ),
                 [
                     r"--port=\\.\COM123",
@@ -1371,7 +1549,7 @@ mod tests {
             other[key] = replacement;
             assert!(!set_boot_lun_one(&other), "{key}");
         }
-        for i in 0..R10_FULL_PARTS.len() {
+        for i in 0..r10["parts"].as_array().unwrap().len() {
             let mut other = r10.clone();
             other["parts"][i] = serde_json::json!("0".repeat(64));
             assert!(!set_boot_lun_one(&other), "part {i}");
@@ -1395,12 +1573,18 @@ mod tests {
         ] {
             let mut other = r10.clone();
             other["kind"] = serde_json::json!(k);
-            let args = firehose_args(&other, "test", Path::new("image"), &xml(k));
+            let args = firehose_args(&other, "test", Path::new("image"), &rom_programs(&other));
             assert_eq!(args.len(), 8, "{k}");
             assert_eq!(args.last().unwrap(), "--reset", "{k}");
         }
         assert_eq!(
-            firehose_args(&generic, "test", Path::new("image"), &xml("oneui_full")).len(),
+            firehose_args(
+                &generic,
+                "test",
+                Path::new("image"),
+                &rom_programs(&generic)
+            )
+            .len(),
             8
         );
     }
@@ -1415,7 +1599,7 @@ mod tests {
         let root = stage.join("tb371fc-edl-r10");
         let img = root.join("image");
         fs::create_dir_all(&img).unwrap();
-        for name in xml(kind(&p)).split(',') {
+        for name in kernel_edl::programs(&p).split(',') {
             fs::write(img.join(name), "<data/>").unwrap();
         }
         // Exercise the protected receipt and metadata checks only, with a
@@ -1529,7 +1713,7 @@ mod tests {
             )
             .unwrap();
             let prefix = format!("{}/image/", item["root"].as_str().unwrap());
-            for name in xml(kind(item)).split(',') {
+            for name in kernel_edl::programs(item).split(',') {
                 let mut content = String::new();
                 z.by_name(&format!("{prefix}{name}"))
                     .unwrap()
@@ -1570,6 +1754,7 @@ mod tests {
                 &tx,
                 &Default::default(),
                 &mpsc::channel().0,
+                None,
             )
             .unwrap_err();
             assert_eq!(err.to_string(), "Unsupported action");

@@ -2,14 +2,14 @@ use super::*;
 fn local(lang: usize, labels: [&'static str; 7]) -> &'static str {
     labels.get(lang).copied().unwrap_or(labels[1])
 }
-fn warning(i: &str) -> &'static str {
+fn warning(category: usize, i: &str) -> &'static str {
+    if category == 0 {
+        return "전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.";
+    }
     match i {
-        "oneui_r5_full" | "zui_full" | "oneui_full" => "전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.",
-        "r7_update" => "One UI R5 또는 R6 EDL 설치 기기 전용입니다.",
         "stock_kernel" => "One UI 커널만 복원합니다. Android에서 USB 디버깅을 승인하세요. 수동 9008은 지원하지 않습니다.",
-        "kernel_edl" => "Android에서 USB 디버깅을 승인하세요. 부팅 정보가 일치하는 TB371FC의 A 슬롯에서만 boot_a와 vbmeta_a를 교체합니다. 수동 9008은 지원하지 않습니다.",
-        "kernel_su" => "One UI R7 / R8 EDL 설치 기기 전용 KernelSU 커널 패치입니다. (데이터 유지)",
-        _ => "원본 One UI R5 EDL 설치 기기 전용입니다. 다른 버전에는 적용하지 마세요.",
+        "kernel_edl" => "Android에서 USB 디버깅을 승인하거나 이미 9008에 연결된 TB371FC 한 대만 사용하세요. A 슬롯의 boot_a와 vbmeta_a만 교체합니다.",
+        _ => "현재 설치된 시스템이 패키지 지원 대상에 해당하는지 확인하세요.",
     }
 }
 fn size(n: u64) -> String {
@@ -53,17 +53,21 @@ fn review_available(source: &str, busy: bool, transfer: bool) -> bool {
 fn flash_available(available: bool, driver: Option<edl::Driver>) -> bool {
     available && driver == Some(edl::Driver::Ready)
 }
-fn can_confirm(
-    available: bool,
-    driver: Option<edl::Driver>,
-    acknowledged: bool,
-    text: &str,
-) -> bool {
-    flash_available(available, driver) && acknowledged && text.trim() == "TB371FC"
+fn can_confirm(available: bool, driver: Option<edl::Driver>, acknowledged: bool) -> bool {
+    flash_available(available, driver) && acknowledged
+}
+fn rows_per_page(available: f32, row: f32, count: usize) -> usize {
+    let without_footer = (available / row).floor().max(1.) as usize;
+    if count <= without_footer {
+        without_footer
+    } else {
+        ((available - row - 3.) / row).floor().max(1.) as usize
+    }
 }
 struct Entry<'a> {
     index: usize,
     profile: String,
+    category: usize,
     title: String,
     name: &'a str,
     bytes: u64,
@@ -72,6 +76,17 @@ struct Entry<'a> {
     cached: bool,
 }
 impl App {
+    fn reload_tests(&mut self) {
+        self.clear_consent();
+        self.pick = 0;
+        self.catalog_page = 0;
+        self.test_items.clear();
+        self.test_error.clear();
+        match releases::test_catalog(Path::new(&self.test_dir)) {
+            Ok(items) => self.test_items = items,
+            Err(e) => self.test_error = e.to_string(),
+        }
+    }
     pub(super) fn firmware(
         &mut self,
         ui: &mut Ui,
@@ -82,23 +97,38 @@ impl App {
         busy: bool,
         transfer: bool,
     ) {
-        let cat = self.items.clone();
+        let testing = self.filter == 3;
+        let cat = if testing {
+            self.test_items.clone()
+        } else {
+            self.items.clone()
+        };
         let mut rows = Vec::new();
         for (i, p) in cat.iter().enumerate() {
             let name = p["file"].as_str().unwrap();
-            let source =
-                releases::source(p, Path::new(&self.dir), &self.remote, self.feed.is_some());
+            let source = if testing {
+                releases::source(
+                    p,
+                    Path::new(&self.test_dir),
+                    &Some(Default::default()),
+                    false,
+                )
+            } else {
+                releases::source(p, Path::new(&self.dir), &self.remote, self.feed.is_some())
+            };
             rows.push(Entry {
                 index: i,
                 profile: kind(p).to_owned(),
+                category: package_category(p),
                 title: tr(releases::label(p, lang)),
                 name,
                 bytes: p["size"].as_u64().unwrap(),
                 source,
-                remote: self
-                    .remote
-                    .as_ref()
-                    .is_some_and(|map| map.contains_key(name)),
+                remote: !testing
+                    && self
+                        .remote
+                        .as_ref()
+                        .is_some_and(|map| map.contains_key(name)),
                 cached: matches!(source, "로컬 ZIP" | "분할 파일"),
             });
         }
@@ -130,6 +160,17 @@ impl App {
             ],
         );
         let refresh = if s.small { 102. } else { 120. };
+        let category_id = egui::Id::new("firmware-category");
+        let stored_category = ui.ctx().data(|data| data.get_temp::<usize>(category_id));
+        let category = stored_category.unwrap_or_else(|| {
+            if testing {
+                2
+            } else {
+                rows.get(self.pick).map_or(0, |item| item.category)
+            }
+        });
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(category_id, category));
         line(
             &mut u,
             area(x, y, wide - refresh - 4., s.row),
@@ -141,14 +182,19 @@ impl App {
         if button(
             &mut u,
             area(inner.right() - refresh, y, refresh, s.row),
-            tr(if self.feed.is_some() {
+            tr(if !testing && self.feed.is_some() {
                 "조회 중"
             } else {
                 "새로고침"
             }),
-            !busy && self.feed.is_none(),
+            !busy && !transfer && (testing || self.feed.is_none()),
             false,
         ) {
+            if testing {
+                self.reload_tests();
+                return;
+            }
+            self.clear_consent();
             self.history.push("GitHub", "조회 중");
             self.feed = Some(releases::refresh());
             self.refresh_due = std::time::Instant::now() + releases::PERIOD;
@@ -165,7 +211,53 @@ impl App {
                 "Источник",
             ],
         );
-        let filter = area(x, y + s.row + if s.small { 2. } else { 6. }, wide, s.row);
+        let row_gap = if s.small { 3. } else { 6. };
+        let tabs_y = y + s.row + row_gap;
+        let tabs = ["시스템 재설치", "업데이트 EDL 플래싱", "커널 설치"];
+        let gap = 4.;
+        let labels = tabs.map(tr);
+        let mut font_size = s.body;
+        let widths = loop {
+            let widths = labels.each_ref().map(|label| {
+                u.painter()
+                    .layout_no_wrap(label.clone(), FontId::proportional(font_size), TEXT)
+                    .size()
+                    .x
+                    + 14.
+            });
+            if widths.iter().sum::<f32>() + 2. * gap <= wide || font_size <= 10. {
+                break widths;
+            }
+            font_size -= 0.5;
+        };
+        let extra = (wide - 2. * gap - widths.iter().sum::<f32>()) / 3.;
+        let mut left = x;
+        for (index, title) in labels.into_iter().enumerate() {
+            let unit = widths[index] + extra;
+            let bounds = area(left, tabs_y, unit, s.row);
+            left += unit + gap;
+            if sized_button(
+                &mut u,
+                bounds,
+                title,
+                !busy && !transfer,
+                category == index,
+                Some(font_size),
+            ) && category != index
+            {
+                ui.ctx()
+                    .data_mut(|data| data.insert_temp(category_id, index));
+                ui.ctx().request_repaint();
+                self.clear_consent();
+                self.catalog_page = 0;
+                if testing {
+                    self.filter = 0;
+                    self.pick = 0;
+                }
+                return;
+            }
+        }
+        let filter = area(x, tabs_y + s.row + row_gap, wide, s.row);
         let label_w = if s.small { 76. } else { 93. };
         line(
             &mut u,
@@ -180,38 +272,77 @@ impl App {
             "filter",
             area(x + label_w, filter.top(), wide - label_w, s.row),
         );
-        if busy {
+        if busy || transfer {
             sub.disable();
         }
         let labels = [
             format!("{} · GitHub + ZIP", tr("전체")),
             "GitHub Releases".to_string(),
             tr("로컬 파일"),
+            local(
+                lang,
+                [
+                    "테스트 커널 · 로컬",
+                    "Test kernel · Local",
+                    "テストカーネル",
+                    "测试内核",
+                    "測試核心",
+                    "Nhân thử nghiệm",
+                    "Тестовое ядро",
+                ],
+            )
+            .into(),
         ];
         let mut f = self.filter;
         egui::ComboBox::from_id_salt("catalog-source")
             .width(wide - label_w)
             .selected_text(&labels[f])
             .show_ui(&mut sub, |ui| {
-                for (i, l) in labels.iter().enumerate() {
+                let count = if category == 2 {
+                    labels.len()
+                } else {
+                    labels.len() - 1
+                };
+                for (i, l) in labels.iter().take(count).enumerate() {
                     ui.selectable_value(&mut f, i, l);
                 }
             });
         if f != self.filter {
             self.filter = f;
+            if f == 3 {
+                if self.test_dir.is_empty() {
+                    self.test_dir = self.dir.clone();
+                }
+                self.reload_tests();
+                return;
+            }
+            if testing {
+                self.clear_consent();
+                self.pick = 0;
+                self.catalog_page = 0;
+                return;
+            }
             self.catalog_page = 0;
             self.clear_consent();
         }
         let top = filter.bottom() + if s.small { 5. } else { 10. };
         let visible: Vec<_> = rows
             .iter()
+            .filter(|item| item.category == category)
             .filter(|item| match self.filter {
                 1 => item.remote,
                 2 => item.cached,
                 _ => true,
             })
             .collect();
-        let per_page = if visible.len() <= 9 { 9 } else { 8 };
+        let available = inner.bottom() - top;
+        let per_page = rows_per_page(available, s.row, visible.len());
+        if stored_category.is_none() {
+            self.catalog_page = visible
+                .iter()
+                .position(|item| item.index == self.pick)
+                .map_or(0, |index| index / per_page);
+        }
         let pages = visible.len().max(1).div_ceil(per_page);
         self.catalog_page = self.catalog_page.min(pages - 1);
         let footer = if pages > 1 { s.row + 3. } else { 0. };
@@ -221,7 +352,7 @@ impl App {
                 &mut u,
                 area(x, py, 38., s.row),
                 "<".into(),
-                !busy && self.catalog_page > 0,
+                !busy && !transfer && self.catalog_page > 0,
                 false,
             ) {
                 self.catalog_page -= 1;
@@ -231,7 +362,7 @@ impl App {
                 &mut u,
                 area(inner.right() - 38., py, 38., s.row),
                 ">".into(),
-                !busy && self.catalog_page + 1 < pages,
+                !busy && !transfer && self.catalog_page + 1 < pages,
                 false,
             ) {
                 self.catalog_page += 1;
@@ -251,11 +382,19 @@ impl App {
             .skip(self.catalog_page * per_page)
             .take(per_page)
             .collect();
+        if !busy && !transfer && !visible.iter().any(|item| item.index == self.pick) {
+            if let Some(first) = visible.first() {
+                self.clear_consent();
+                self.pick = first.index;
+            }
+        }
         let item_h = ((inner.bottom() - footer - top) / visible.len().max(1) as f32)
             .min(if s.small { 43. } else { 66. });
         if visible.is_empty() {
             let mut hint = box_ui(&mut u, "empty", area(x, top, wide, inner.bottom() - top));
-            let msg = if self.filter == 2 {
+            let msg = if testing {
+                "tb371fc-flash-v1.json + ZIP.001"
+            } else if self.filter == 2 {
                 "해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요."
             } else if self.feed.is_some() {
                 "조회 중"
@@ -267,10 +406,10 @@ impl App {
             hint.colored_label(SOFT, tr(msg));
         }
         let has = visible.iter().any(|item| item.index == self.pick);
-        if !has && !busy {
+        if !has && !busy && !transfer {
+            self.clear_consent();
             if let Some(first) = visible.first() {
                 self.pick = first.index;
-                self.clear_consent();
             }
         }
         for (j, item) in visible.iter().enumerate() {
@@ -364,38 +503,50 @@ impl App {
                     false,
                 );
             }
-            if !busy && response.clicked() {
+            if !busy && !transfer && response.clicked() {
                 self.clear_consent();
-                self.history.push("GitHub", item.name);
+                self.history
+                    .push(if testing { "TEST" } else { "GitHub" }, item.name);
                 self.pick = item.index;
                 self.tab = 0;
             }
             let tag = self
                 .remote
                 .as_ref()
+                .filter(|_| !testing)
                 .and_then(|r| r.get(item.name))
                 .map_or_else(|| tr(item.source), Clone::clone);
             response.on_hover_text(format!("{}\n{}\n{}", item.title, item.name, tag));
         }
-        let Some(item) = rows.get(self.pick) else {
+        let Some(item) = rows.get(self.pick).filter(|item| {
+            item.category == category
+                && (busy || visible.iter().any(|shown| shown.index == item.index))
+        }) else {
             let mut pane = box_ui(ui, "empty-detail", right.shrink(s.pad));
+            if testing {
+                pane.heading("TEST · TB371FC");
+                pane.label(tr(
+                    "목록과 ZIP 조각이 있는 폴더 경로를 붙여넣고 새로고침하세요.",
+                ));
+                pane.add_enabled(!busy, egui::TextEdit::singleline(&mut self.test_dir));
+                if pane
+                    .add_enabled(!busy, Button::new(tr("새로고침")))
+                    .clicked()
+                {
+                    self.reload_tests();
+                }
+                pane.colored_label(WARN, &self.test_error);
+                return;
+            }
             pane.label(tr(if self.feed.is_some() {
                 "조회 중"
-            } else {
+            } else if self.remote.is_none() {
                 "조회 실패"
+            } else {
+                "게시된 호환 패키지가 없습니다."
             }));
             return;
         };
-        if !busy && self.filter != 0 && !visible.iter().any(|it| it.index == self.pick) {
-            let mut u = box_ui(ui, "filtered", right.shrink(s.pad));
-            u.heading(tr("설치할 패키지"));
-            u.colored_label(SOFT, tr("목록으로 돌아가기"));
-            if u.button(tr("전체")).clicked() {
-                self.filter = 0;
-                self.clear_consent();
-            }
-            return;
-        }
         let mut detail = box_ui(ui, "detail", right.shrink(s.pad));
         let b = detail.max_rect();
         let x = b.left();
@@ -513,15 +664,25 @@ impl App {
         if busy {
             path_ui.disable()
         }
+        let folder = if testing {
+            &mut self.test_dir
+        } else {
+            &mut self.dir
+        };
         if path_ui
             .add_sized(
                 [w - key, s.row],
-                egui::TextEdit::singleline(&mut self.dir).vertical_align(Align::Center),
+                egui::TextEdit::singleline(folder).vertical_align(Align::Center),
             )
-            .on_hover_text(&self.dir)
+            .on_hover_text(folder.as_str())
             .changed()
         {
             self.clear_consent();
+            if testing {
+                self.test_items.clear();
+                self.test_error.clear();
+                return;
+            }
         }
         let action = source_action(item.source);
         let manual_9008 = !flash_session::requires_adb(&item.profile);
@@ -573,7 +734,7 @@ impl App {
             area(x, warning_y, w, status_y - warning_y - 1.),
         );
         instructions.label(
-            RichText::new(tr(warning(&item.profile)))
+            RichText::new(tr(warning(item.category, &item.profile)))
                 .size(s.body - 0.5)
                 .color(WARN),
         );
@@ -688,7 +849,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 8.;
                 ui.heading(&item.title);
                 ui.label(item.name);
-                ui.colored_label(WARN, tr(warning(&item.profile)));
+                ui.colored_label(WARN, tr(warning(item.category, &item.profile)));
                 if let Some(status) = &driver_status {
                     ui.colored_label(WARN, status);
                     ui.label(tr("드라이버가 준비되면 다시 동의하고 확인하세요."));
@@ -700,19 +861,36 @@ impl App {
                         "수동 9008에서는 모델을 자동 확인할 수 없습니다. 다른 기기를 분리하고 TB371FC인지 확인하세요.",
                     ));
                 }
+                if item.profile=="kernel_edl" {
+                    if self.state.as_ref().is_some_and(|s|s[2].as_ref().is_ok_and(|v|v.starts_with("COM"))){
+                        ui.colored_label(WARN,if lang==0 {"9008 복구 · 모델과 활성 슬롯을 확인할 수 없습니다. TB371FC A 슬롯인지 확인하세요. 현재 이미지가 서명 목록과 일치할 때만 기록합니다."}else{"9008 recovery: Confirm TB371FC and active slot A. Only a recognized signed image pair can be replaced."});
+                    }
+                    let bases=kernel_edl::available(&cat[item.index]).collect::<Vec<_>>();
+                    let previous=self.kernel_base.clone();
+                    let label=local(lang,["설치 기반","Installation base","導入ベース","安装基础","安裝基底","Nền cài đặt","База установки"]);
+                    ui.horizontal_wrapped(|ui|{
+                        ui.label(label);
+                        let auto=local(lang,["자동","Auto","自動","自动","自動","Tự động","Авто"]);
+                        egui::ComboBox::from_id_salt("kernel-installation-base")
+                            .selected_text(self.kernel_base.as_deref().unwrap_or(auto))
+                            .show_ui(ui,|ui|{
+                                ui.selectable_value(&mut self.kernel_base,None,auto);
+                                for base in bases {ui.selectable_value(&mut self.kernel_base,Some(base.to_owned()),base);}
+                            });
+                    });
+                    if previous!=self.kernel_base {self.ack=false;}
+                    if self.kernel_base.is_some(){
+                        ui.colored_label(WARN,local(lang,["기기의 설치 기반과 일치할 때만 진행하세요. 잘못 선택하면 부팅할 수 없습니다.","Confirm the original installation base. A mismatch can prevent boot.","導入ベースが違うと起動できません。","基础不匹配可能无法启动。","基底不符可能導致無法開機。","Nền sai có thể khiến máy không khởi động.","Неверная база может помешать загрузке."]));
+                    }
+                }
                 ui.separator();
                 ui.add_enabled_ui(driver_reason.is_none(), |ui| {
                     ui.checkbox(&mut self.ack, tr(controls::CONSENT));
-                    ui.horizontal(|ui| {
-                        ui.label(tr("확인 입력"));
-                        ui.colored_label(ACCENT, "TB371FC");
-                        ui.add_sized([172., s.row], egui::TextEdit::singleline(&mut self.confirm));
-                    });
                 });
                 ui.horizontal(|ui| {
                     dismiss = ui.button(tr("닫기")).clicked();
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let ready = can_confirm(usable, self.driver, self.ack, &self.confirm);
+                        let ready = can_confirm(usable, self.driver, self.ack);
                         perform = ui
                             .add_enabled(
                                 ready,
@@ -748,29 +926,36 @@ mod tests {
             for bits in 0..8 {
                 let (busy, transfer, acknowledged) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
                 let allowed = review_available(source, busy, transfer);
-                for word in [
-                    "", "LOCK", "UNLOCK", "INVALID", "TB371", "tb371fc", "TB371FC",
+                let expect = bits == 4 && matches!(source, "로컬 ZIP" | "분할 파일" | "GitHub");
+                for driver in [
+                    Some(edl::Driver::Ready),
+                    Some(edl::Driver::Missing),
+                    Some(edl::Driver::Problem),
+                    Some(edl::Driver::Unknown),
+                    None,
                 ] {
-                    let expect = bits == 4
-                        && matches!(source, "로컬 ZIP" | "분할 파일" | "GitHub")
-                        && word == "TB371FC";
-                    for driver in [
-                        Some(edl::Driver::Ready),
-                        Some(edl::Driver::Missing),
-                        Some(edl::Driver::Problem),
-                        Some(edl::Driver::Unknown),
-                        None,
-                    ] {
-                        let ready = driver == Some(edl::Driver::Ready);
-                        assert_eq!(flash_available(allowed, driver), allowed && ready);
-                        assert_eq!(
-                            can_confirm(allowed, driver, acknowledged, word),
-                            expect && ready
-                        );
-                    }
+                    let ready = driver == Some(edl::Driver::Ready);
+                    assert_eq!(flash_available(allowed, driver), allowed && ready);
+                    assert_eq!(can_confirm(allowed, driver, acknowledged), expect && ready);
                 }
             }
         }
+    }
+    #[test]
+    fn minimum_window_has_space_for_tabs_rows_and_paging() {
+        let s = Scale::new(area(0., 0., 800., 424.));
+        assert!(s.small);
+        let controls = 3. * s.row + 2. * 3. + 5.;
+        let log = log_view::rows_height(s) + 29.;
+        let available = 424. - 31. - 29. - log - 4. * s.gap - 2. * s.pad - controls;
+        let per_page = rows_per_page(available, s.row, 18);
+        assert!(per_page >= 4);
+        assert!(per_page as f32 * s.row + s.row + 3. <= available);
+        assert_eq!(
+            rows_per_page(available, s.row, 1),
+            (available / s.row).floor() as usize
+        );
+        assert!(rows_per_page(available, s.row, 0) > 0);
     }
     #[test]
     fn catalog_readiness() {
@@ -782,7 +967,7 @@ mod tests {
             assert!(source_action(src).is_none());
         }
         for p in &catalog() {
-            assert!(!warning(kind(p)).is_empty())
+            assert!(!warning(package_category(p), kind(p)).is_empty())
         }
     }
 }

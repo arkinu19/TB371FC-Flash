@@ -67,13 +67,13 @@ pub fn show(
         ],
     ));
     ui.colored_label(Color32::from_rgb(255, 200, 127), pick(lang, [
-        "복구 시 데이터가 삭제될 수 있습니다. 먼저 백업하세요. R9 OTA는 초기 설치용이 아닙니다.",
-        "Back up before recovery. Data may be erased. R9 OTA is not a full installation.",
-        "復旧前にバックアップしてください。データ消去の可能性があります。R9 OTA は初期導入用ではありません。",
-        "恢复可能清除数据。请先备份。R9 OTA 不是完整安装包。",
-        "復原可能清除資料。請先備份。R9 OTA 不是完整安裝包。",
-        "Khôi phục có thể xoá dữ liệu. Hãy sao lưu trước. R9 OTA không phải bản cài đầy đủ.",
-        "Сделайте резервную копию: данные могут быть удалены. R9 OTA — не полный образ."
+        "복구 시 데이터가 삭제될 수 있습니다. 먼저 백업하세요. OTA는 초기 설치용이 아닙니다.",
+        "Back up before recovery. Data may be erased. OTA is not a full installation.",
+        "復旧前にバックアップしてください。データ消去の可能性があります。OTA は初期導入用ではありません。",
+        "恢复可能清除数据。请先备份。OTA 不是完整安装包。",
+        "復原可能清除資料。請先備份。OTA 不是完整安裝包。",
+        "Khôi phục có thể xoá dữ liệu. Hãy sao lưu trước. OTA không phải bản cài đầy đủ.",
+        "Сделайте резервную копию: данные могут быть удалены. OTA — не полный образ."
     ]));
     ui.hyperlink_to("Lenovo Software Fix  /  support.lenovo.com", SUPPORT);
     ui.separator();
