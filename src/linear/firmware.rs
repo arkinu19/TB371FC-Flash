@@ -2,6 +2,13 @@ use super::*;
 fn local(lang: usize, labels: [&'static str; 7]) -> &'static str {
     labels.get(lang).copied().unwrap_or(labels[1])
 }
+fn selected_base<'a>(bases: &'a [&'a str], previous: Option<&str>) -> Option<&'a str> {
+    match bases {
+        [only] => Some(*only),
+        _ => bases.iter().copied().find(|base| Some(*base) == previous),
+    }
+}
+
 fn warning(category: usize, i: &str) -> &'static str {
     if category == 0 {
         return "전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.";
@@ -757,7 +764,7 @@ impl App {
             } else if action.is_none() {
                 Some("해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요.")
             } else if item.profile == "stock_kernel" {
-                Some("부팅 정보가 일치하는 TB371FC의 A 슬롯만 지원합니다.")
+                Some("TB371FC의 활성 슬롯이 A인지 직접 확인하세요. 설치 기반이 다르면 부팅되지 않을 수 있습니다.")
             } else if manual_9008 {
                 Some("USB 디버깅을 승인하거나, 압축 해제 후 안내에 따라 9008 모드로 연결하세요.")
             } else {
@@ -861,36 +868,47 @@ impl App {
                         "수동 9008에서는 모델을 자동 확인할 수 없습니다. 다른 기기를 분리하고 TB371FC인지 확인하세요.",
                     ));
                 }
-                if item.profile=="kernel_edl" {
-                    if self.state.as_ref().is_some_and(|s|s[2].as_ref().is_ok_and(|v|v.starts_with("COM"))){
-                        ui.colored_label(WARN,if lang==0 {"9008 복구 · 모델과 활성 슬롯을 확인할 수 없습니다. TB371FC A 슬롯인지 확인하세요. 현재 이미지가 서명 목록과 일치할 때만 기록합니다."}else{"9008 recovery: Confirm TB371FC and active slot A. Only a recognized signed image pair can be replaced."});
-                    }
-                    let bases=kernel_edl::available(&cat[item.index]).collect::<Vec<_>>();
-                    let previous=self.kernel_base.clone();
-                    let label=local(lang,["설치 기반","Installation base","導入ベース","安装基础","安裝基底","Nền cài đặt","База установки"]);
-                    ui.horizontal_wrapped(|ui|{
-                        ui.label(label);
-                        let auto=local(lang,["자동","Auto","自動","自动","自動","Tự động","Авто"]);
-                        egui::ComboBox::from_id_salt("kernel-installation-base")
-                            .selected_text(self.kernel_base.as_deref().unwrap_or(auto))
-                            .show_ui(ui,|ui|{
-                                ui.selectable_value(&mut self.kernel_base,None,auto);
-                                for base in bases {ui.selectable_value(&mut self.kernel_base,Some(base.to_owned()),base);}
-                            });
+                let mut base_ready = true;
+                if matches!(item.profile.as_str(), "kernel_edl" | "stock_kernel") {
+                    let mut bases = if item.profile == "kernel_edl" {
+                        kernel_edl::available(&cat[item.index]).collect::<Vec<_>>()
+                    } else {
+                        stock_kernel::bases(&cat[item.index])
+                    };
+                    bases.sort_unstable();
+                    bases.dedup();
+                    let previous = self.kernel_base.clone();
+                    self.kernel_base = selected_base(&bases, previous.as_deref()).map(str::to_owned);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("설치 기반"));
+                        match bases.as_slice() {
+                            [] => { ui.colored_label(WARN, tr("호환되는 커널을 찾지 못했습니다.")); }
+                            [only] => { ui.strong(*only); }
+                            _ => {
+                                egui::ComboBox::from_id_salt("kernel-installation-base")
+                                    .selected_text(self.kernel_base.clone().unwrap_or_else(|| tr("설치 기반 선택")))
+                                    .show_ui(ui, |ui| {
+                                        for &base in &bases {
+                                            ui.selectable_value(&mut self.kernel_base, Some(base.to_owned()), base);
+                                        }
+                                    });
+                            }
+                        }
                     });
-                    if previous!=self.kernel_base {self.ack=false;}
-                    if self.kernel_base.is_some(){
-                        ui.colored_label(WARN,local(lang,["기기의 설치 기반과 일치할 때만 진행하세요. 잘못 선택하면 부팅할 수 없습니다.","Confirm the original installation base. A mismatch can prevent boot.","導入ベースが違うと起動できません。","基础不匹配可能无法启动。","基底不符可能導致無法開機。","Nền sai có thể khiến máy không khởi động.","Неверная база может помешать загрузке."]));
+                    base_ready = self.kernel_base.is_some();
+                    if previous != self.kernel_base || !base_ready {
+                        self.ack = false;
                     }
+                    ui.colored_label(WARN, tr("TB371FC의 활성 슬롯이 A인지 직접 확인하세요. 설치 기반이 다르면 부팅되지 않을 수 있습니다."));
                 }
                 ui.separator();
-                ui.add_enabled_ui(driver_reason.is_none(), |ui| {
+                ui.add_enabled_ui(driver_reason.is_none() && base_ready, |ui| {
                     ui.checkbox(&mut self.ack, tr(controls::CONSENT));
                 });
                 ui.horizontal(|ui| {
                     dismiss = ui.button(tr("닫기")).clicked();
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let ready = can_confirm(usable, self.driver, self.ack);
+                        let ready = base_ready && can_confirm(usable, self.driver, self.ack);
                         perform = ui
                             .add_enabled(
                                 ready,
@@ -912,6 +930,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_only_unique_or_explicit_base() {
+        assert_eq!(selected_base(&[], None), None);
+        assert_eq!(selected_base(&["future"], None), Some("future"));
+        assert_eq!(selected_base(&["a", "b"], None), None);
+        assert_eq!(selected_base(&["a", "b"], Some("stale")), None);
+        assert_eq!(selected_base(&["a", "b"], Some("b")), Some("b"));
+    }
+
     #[test]
     fn no_start_while_busy_or_unconfirmed() {
         for source in [

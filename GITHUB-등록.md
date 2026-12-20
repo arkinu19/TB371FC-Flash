@@ -1,4 +1,4 @@
-# TB371FC Flash v1.4.1 등록 안내
+# TB371FC Flash v1.4.2 등록 안내
 
 [펌웨어 저장소](https://github.com/arkinu19/TB371FC-OneUI9/releases)에 **공개 정식 릴리스**를 만듭니다. 한 릴리스에 tb371fc-flash-v1.json 하나와 그 안에 나열된 파일을 함께 올립니다. 초안과 프리릴리스는 표시되지 않습니다. 태그와 표시 제목에 특정 버전 번호를 넣을 필요가 없습니다.
 
@@ -21,7 +21,7 @@ python -B kernel-edl/build.py .\kota .\release-kernel --index .\signed.kmi
 ```
 
 - ROM은 영문 파일명과 단일 최상위 폴더를 사용합니다. 전체 설치에서 기기 제작 절차가 UFS 부트 LUN 1 지정을 요구할 때만 --boot-lun-one을 추가합니다. 단일 업데이트에 patch4.xml 적용이 필요한 경우에만 --patch4를 추가합니다.
-- 커널은 기존 신뢰 키로 서명한 최신 색인을 사용하세요. 복귀가 필요한 이전 기반과 빌드의 서명 정보도 보관합니다. profiles 폴더와 로컬 테스트 패키지는 복구 시 필요할 수 있습니다.
+- 커널은 기존 신뢰 키로 서명한 최신 색인을 사용하세요. 복구할 정식 커널의 지원 기반을 명시하세요. v1.4.2에서는 설치된 커널을 등록하지 않아도 됩니다. 단일 기반은 자동 선택되고 복수 기반은 사용자가 직접 선택합니다.
 - 기존 릴리스와 중복되지 않는 파일명을 사용하세요. 기존 형식의 부트 LUN과 순정 복구 정보는 각각 profiles/legacy-boot-lun.json과 profiles/legacy-stock-restore.json에 남아 있습니다.
 
 ## 검증과 게시

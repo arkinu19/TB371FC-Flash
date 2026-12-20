@@ -8,7 +8,7 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 > **Back up your data before flashing.** A full installation, restoring stock firmware, or changing the bootloader lock state can erase your data. Manual 9008 mode cannot identify the model. Disconnect other Android devices and verify that the tablet is a TB371FC.
 
-The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** and **KSU-Original #13** for R9.3. Authorize USB debugging in Android. A verified, recognized slot A is required. **R10 · Optimized #18 / KSU-Optimized #17**
+Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
 ![Preview of the Flash tab](flash.en.png)
 
@@ -30,7 +30,7 @@ The [four kernel EDL patches](../kernel-edl/README.md) include **Original #1** a
 | Sahara loader transfer | Stops before writing partitions if the transfer exceeds 60 seconds. |
 | Partition writing | Warns after 60 seconds without progress, then every 30 seconds. The app does not force the write to stop. |
 
-If another 9008 device appears first during the switch, the app may select it. Keep only the target tablet connected throughout. Restoring the stock kernel requires ADB authorization and verification of boot information. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
+If another 9008 device appears first during the switch, the app may select it. Keep only the target tablet connected throughout. Legacy stock kernel recovery requires authorized ADB. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
 
 ## Firmware and source code
 

@@ -472,6 +472,12 @@ fn flash(
     prompts: &Sender<manual_port::Prompt>,
     recovery: Option<&str>,
 ) -> Result<String> {
+    if matches!(kind(p), "kernel_edl" | "stock_kernel") {
+        diagnostics::event("stage=destination_base");
+        let xml = flash_session::destination(p, recovery)?;
+        diagnostics::event(&format!("destination_xml={xml}"));
+        note(tx, 0., format!("EDL · {xml}"));
+    }
     diagnostics::event("stage=initial_usb_check");
     let session = flash_session::Plan::capture(kind(p))?;
     diagnostics::event("stage=prepare_package");
@@ -504,11 +510,6 @@ fn flash(
         tx,
     )?;
     thread::sleep(Duration::from_secs(2));
-    if manual && kind(p) == "kernel_edl" {
-        flash_session::before_transfer(&target)?;
-        diagnostics::event("stage=kernel_readback");
-        program = kernel_edl::read_and_route(p, recovery, &tools, &port, dir, tx)?;
-    }
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
         diagnostics::event("stage=delta_base_check");
@@ -766,9 +767,7 @@ impl App {
             .get(self.pick) else {
                 return;
             };
-            let mut selected = p.clone();
-            kernel_edl::bind_sources(&mut selected, &self.items);
-            Some(selected)
+            Some(p.clone())
         } else {
             None
         };

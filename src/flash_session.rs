@@ -100,6 +100,14 @@ fn needs_android(profile: &str, attached: bool) -> bool {
     requires_adb(profile) && !(attached && profile == "kernel_edl")
 }
 
+// Resolve the same destination for Android and an already attached 9008 device.
+pub fn destination(p: &Value, choice: Option<&str>) -> Result<String> {
+    match kind(p) {
+        "kernel_edl" => kernel_edl::select_program(p, choice),
+        "stock_kernel" => stock_kernel::select_program(p, choice),
+        _ => Ok(rom_programs(p)),
+    }
+}
 impl Plan {
     pub fn capture(profile: &str) -> Result<Self> {
         diagnostics::event("stage=edl_driver_probe");
@@ -133,18 +141,17 @@ impl Plan {
         let k = kind(p);
 
         self.unchanged(&Self::capture(k)?)?;
-        let mut program = rom_programs(p);
+        let program = destination(p, recovery)?;
         let target = match &self {
             Self::Automatic(id, _) => {
                 diagnostics::event("stage=device_eligibility");
                 if k == "kernel_edl" {
-                    program = kernel_edl::preflight(id, p, recovery)?;
+                    kernel_edl::preflight(id)?;
                 } else if k == "stock_kernel" {
-                    let (checked, path) = stock_kernel::preflight(p)?;
-                    if &checked != id {
+                    let (checked, path) = stock_kernel::preflight(p, recovery)?;
+                    if &checked != id || path != program {
                         return Err(edl::CHANGED.into());
                     }
-                    program = path.to_owned();
                 } else if !adb(&["-s", id, "shell", "getprop", "ro.product.device"])?
                     .eq_ignore_ascii_case("TB371FC")
                 {
@@ -157,13 +164,7 @@ impl Plan {
                 diagnostics::event("stage=wait_9008");
                 edl::wait(tx)?
             }
-            Self::Attached(t) => {
-                // No default XML for a kernel. Resolve one after reading both partitions.
-                if k == "kernel_edl" {
-                    program.clear();
-                }
-                t.clone()
-            }
+            Self::Attached(t) => t.clone(),
             Self::Manual(_) => {
                 note(tx, 0., edl_prompt(false));
                 diagnostics::event("stage=wait_9008");

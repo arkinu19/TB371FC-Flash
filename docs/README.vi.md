@@ -8,7 +8,7 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 > **Hãy sao lưu dữ liệu trước khi cài đặt.** Cài đặt đầy đủ, khôi phục firmware gốc hoặc thay đổi trạng thái khóa của bộ nạp khởi động có thể xóa dữ liệu. Ở chế độ 9008 thủ công, ứng dụng không thể tự nhận dạng mẫu thiết bị. Hãy ngắt kết nối các thiết bị Android khác và tự kiểm tra để chắc chắn rằng thiết bị cần nạp là TB371FC.
 
-Trong [4 bản vá EDL cho nhân](../kernel-edl/README.md), **Original #1** và **KSU-Original #13** dành cho R9.3. Hãy cấp quyền gỡ lỗi USB trên Android. Chỉ hỗ trợ khe A có thông tin khởi động khớp. **R10 · Optimized #18 / KSU-Optimized #17**
+Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
 ![Xem trước thẻ Flash](flash.vi.png)
 
@@ -30,7 +30,7 @@ Trong [4 bản vá EDL cho nhân](../kernel-edl/README.md), **Original #1** và 
 | Truyền trình nạp Sahara | Nếu quá 60 giây, dừng trước khi ghi vào phân vùng. |
 | Ghi phân vùng | Cảnh báo nếu tiến độ không tăng trong 60 giây, sau đó thông báo mỗi 30 giây. Ứng dụng không tự buộc dừng quá trình ghi. |
 
-Ứng dụng không thể phát hiện việc thay một thiết bị bằng thiết bị khác trên cùng một cổng. Để khôi phục kernel gốc, thiết bị phải cho phép kết nối ADB và thông tin khởi động phải qua xác minh. Trước khi khóa lại bộ nạp khởi động, hãy kiểm tra xem firmware đã cài đặt có thể khởi động khi bộ nạp bị khóa hay không.
+Ứng dụng không thể phát hiện việc thay một thiết bị bằng thiết bị khác trên cùng một cổng. Khôi phục kernel gốc theo cách cũ yêu cầu ADB đã được cấp quyền. Trước khi khóa lại bộ nạp khởi động, hãy kiểm tra xem firmware đã cài đặt có thể khởi động khi bộ nạp bị khóa hay không.
 
 ## Firmware và mã nguồn
 

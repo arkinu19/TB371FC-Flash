@@ -1,22 +1,6 @@
 {
   "routes": [
-    {
-      "program": "rawprogram_stock.xml",
-      "sources": [
-        "8cf3b2bb16b5a22acb646e683c640c13919a67d038243e3eebcc493cb229c2dd",
-        "1b48b3f59fafa949925033239244f069c1a981f4e74c15d2a9e4a1541dcd93b1"
-      ]
-    },
-    {
-      "program": "rawprogram_stock_r93.xml",
-      "sources": [
-        "9d62f70ce2059023c8ffa0fa9f369172b065d4e75b8150ff95616d0997b6f9a7",
-        "b5919ccddacaf5761d7ac8d8edffa5e1dcf31a3b04fda1f3268be7696b97540b"
-      ]
-    }
-  ],
-  "installed": [
-    "d20ee366d3dbddf6153fe0b2bb252be38f6f9893e7170da4327cd727f15a0bcd",
-    "7cf8df0beeee35a750a39a6544603c8c9ea5c55a81ef401b5c78d4fb47fe17d6"
+    {"base": "r7", "program": "rawprogram_stock.xml"},
+    {"base": "r93", "program": "rawprogram_stock_r93.xml"}
   ]
 }

@@ -1,4 +1,4 @@
-TB371FC Flash v1.4.1 / Windows x64
+TB371FC Flash v1.4.2 / Windows x64
 
 USB 진단 로그 · v1.4.1
 
@@ -20,23 +20,24 @@ https://github.com/arkinu19/TB371FC-Flash
 
 ZIP 전체를 같은 폴더에 푼 뒤 실행하세요. tools와 driver 폴더를 옮기거나 삭제하지 마세요.
 
-## v1.3.2 로컬 테스트 커널
+## 로컬 테스트 커널
 
 Flash → 커널 설치 → 출처 → 테스트 커널 · 로컬에서 tb371fc-flash-v1.json과 .zip.001이 함께 있는 폴더 경로를 붙여넣고 새로고침합니다. [TEST] 표시의 종류, 빌드 번호, 설치 기반을 확인하고 병합 및 검증을 누릅니다. 검증 작업은 기기를 변경하지 않습니다. 설치는 별도의 EDL 확인이 필요합니다.
 
-Android에서 시작할 때는 USB 디버깅을 승인한 TB371FC 한 대, 부팅 완료, 잠금 상태, 검증된 A 슬롯이 필요합니다. OTA 작업을 마치고 백업하세요. 설치 기반을 확인하고 동의란에 체크하면 별도 문구 입력 없이 진행할 수 있습니다. 여러 기반이 있는 패키지에서 자동 인식이 실패하면 실제 설치 이력으로 확인한 기반을 클릭하세요. 기반을 잘못 지정하면 부팅할 수 없습니다. 복구 시 GitHub Releases에서 호환되는 정식 커널 EDL을 선택합니다. 이미 9008에 연결된 경우에는 TB371FC A 슬롯인지 직접 확인하세요. 모델과 활성 슬롯은 자동 확인할 수 없습니다. 서명된 커널 EDL을 선택하고 동의 후 COM 포트를 확인하면 재부팅 없이 현재 boot_a와 vbmeta_a를 읽습니다. 두 해시가 서명 목록의 동일한 조합과 일치할 때만 해당 기반의 두 파티션을 기록하고 재부팅합니다. 읽은 해시는 패키지 폴더의 kernel-before-*.log에 남습니다. 기존 테스트 커널 폴더를 보존하세요.
+아래 정식 커널 복구 안내에서 연결 조건과 설치 기반 선택 방법을 확인하세요.
 
 Flash 탭의 GitHub 펌웨어 목록을 앱 실행 시와 90초마다 갱신합니다. 수동 새로고침도 가능합니다.
 기존 ZIP은 목록을 온라인에서 확인한 뒤 로컬에서 검증해 설치할 수 있습니다.
 서명된 커널 EDL은 ADB 또는 이미 연결된 9008 포트에서 시작할 수 있습니다.
 실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
-정식 커널 EDL 복구 (v1.3.1)
-Android 부팅 완료, USB 디버깅 승인, 잠긴 부트로더와 정상 검증된 A 슬롯이 필요합니다. OTA 진행 중에는 사용하지 마세요.
-GitHub 목록에서 ROM에 맞는 정식 커널 EDL을 선택합니다. 기존 순정 커널 복원 메뉴와 별개입니다.
-자동을 선택하면 서명 목록에서 현재 부팅 정보로 기반을 찾습니다. 같은 버전이나 목록에 게시된 이전 버전도 설치할 수 있습니다.
-미등록 테스트 커널이면 실제 설치 기반을 확인하고 해당 항목을 선택합니다.
+## 테스트 커널에서 정식 커널로 복구 · v1.4.2
 
-설치 기반을 모르면 진행하지 마세요. 대상 패키지의 서명 목록, 이미지 해시 및 기록 범위 검증은 유지됩니다.
+1. 진행 중인 OTA를 마치고 데이터를 백업하세요. 다른 Android 기기와 9008 장치를 분리하고 대상 TB371FC 한 대만 연결하세요.
+2. Flash → 커널 설치 → GitHub Releases에서 해당 롬과 호환되는 정식 커널 EDL 패키지를 선택하세요. 기존 커널의 해시나 등록 여부는 확인하지 않습니다. 설치할 패키지의 서명, 이미지 해시와 파티션 기록 범위는 검증합니다.
+3. 지원 기반이 하나면 자동으로 선택됩니다. 여러 개면 실제 전체 설치 이력에 맞는 기반을 직접 선택해야 합니다. OTA 후 표시된 롬 버전만으로는 기반을 판단할 수 없습니다. 잘못 선택하면 부팅되지 않을 수 있으므로 확실하지 않으면 중단하세요.
+4. Android에서 시작할 때는 USB 디버깅을 승인하세요. 기종과 보드, 활성 A 슬롯, 부트로더 잠금, 부팅 완료 및 전원 상태를 확인합니다. 이미 9008에 연결됐다면 기종과 활성 슬롯을 자동 확인할 수 없습니다. TB371FC와 A 슬롯을 직접 확인하고 동의 후 해당 COM 포트를 승인하세요. 선택한 기반의 boot_a와 vbmeta_a를 기록하는 동안 케이블을 분리하지 마세요.
+
+기존 순정 커널 복원 메뉴(stock_kernel)는 ADB 승인 후에만 사용할 수 있습니다. 여러 기반이 있으면 직접 선택하세요.
 
 새 펌웨어는 GitHub 릴리스에 tb371fc-flash-v1.json 및 모든 ZIP 조각이 올라오면 추가됩니다.
 게시 방법은 https://github.com/arkinu19/TB371FC-OneUI9/tree/main/flasher 에서 확인하세요.
@@ -62,8 +63,9 @@ ADB 승인이 없으면 화면 안내에 따라 수동으로 연결하세요. �
 복구에는 데이터 삭제 위험이 있습니다. 장치에 쓰기 전 기존 ROM의 안내를 확인하세요.
 
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
-Starting from Android requires Android with authorized USB debugging and a verified, locked slot A boot chain. Check the installation base and tick the consent box. If automatic identification fails, choose the original base. Do not guess. A mismatch may prevent booting.
-Choose a signed kernel matching the installed base. Finish pending updates first. An attached 9008 device requires explicit COM confirmation and a recognized signed boot_a and vbmeta_a pair.
+To restore an official kernel after testing, choose a compatible signed kernel EDL package. Flash checks the target signature, image hashes and partition layout. It does not check the installed kernel hash or require prior registration. A single base is selected automatically. For multiple bases, select the original installation base yourself. Stop if unsure. A wrong base can prevent booting.
+
+Finish pending updates, back up your data and disconnect all other devices. Android requires authorized USB debugging, a locked bootloader and active slot A. In 9008 mode, confirm the TB371FC model, active slot A and COM port yourself. The legacy stock kernel restore option requires authorized ADB.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
 Back up your data and disconnect all other Android devices. Keep the same USB port throughout.
 Install the 9008 driver before flashing. Manual mode cannot identify the model. Confirm the correct COM port within 30 seconds.
