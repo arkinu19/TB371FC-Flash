@@ -1,4 +1,4 @@
-# TB371FC Flash v1.4.0 · 커널 EDL 패치
+# TB371FC Flash v1.4.1 · 커널 EDL 패치
 
 TB371FC Kernel Maker
 1. TB371FC-KernelMaker.exe를 실행하면 work/kernel-v3 아래에서 boot.img, vbmeta.img, receipt.json이 갖춰진 폴더를 찾습니다. 다른 위치는 폴더 선택으로 지정합니다.

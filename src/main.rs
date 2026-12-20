@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod diagnostics;
 mod download;
 mod edl;
 mod flash_session;
@@ -146,6 +147,7 @@ fn note(tx: &Tx, f: f32, s: impl Into<String>) {
     let _ = tx.send((f, s.into()));
 }
 fn verify(p: &Value, path: &Path, tx: &Tx) -> Result<File> {
+    diagnostics::event("stage=verify_zip");
     let mut file = File::open(path)?;
     let size = p["size"].as_u64().unwrap();
     if file.metadata()?.len() != size {
@@ -158,6 +160,7 @@ fn verify(p: &Value, path: &Path, tx: &Tx) -> Result<File> {
             format!("SHA-256 검증 · {}번 조각", i + 1),
         );
         if hash(&mut file, G.min(size - i as u64 * G))? != sum.as_str().unwrap() {
+            diagnostics::event(&format!("zip_hash_mismatch part={}", i + 1));
             return Err(format!("{}번 조각 손상 · 설치 중단", i + 1).into());
         }
     }
@@ -263,16 +266,19 @@ fn prepare(
     tx: &Tx,
     dl: &download::Job,
 ) -> Result<(Option<tempfile::TempDir>, PathBuf)> {
+    diagnostics::event("stage=select_profile");
     let program = kernel_edl::programs(p);
     if program.is_empty() {
         return Err("Unknown flashing profile".into());
     }
     if p["_local_test"] != true {
         if let Some(root) = prepared::find(p, dir) {
+            diagnostics::event("verified_cache=hit");
             note(tx, 0., "검증된 압축 해제 파일 재사용");
             return Ok((None, root));
         }
     }
+    diagnostics::event("stage=obtain_zip");
     let path = obtain(p, dir, tx, dl)?;
     let mut z = zip::ZipArchive::new(verify(p, &path, tx)?)?;
     // The bundled 2019 loader cannot open long Win32 paths. Local kernels
@@ -286,6 +292,7 @@ fn prepare(
     };
     let dest = stage.path();
     let root = dest.join(p["root"].as_str().unwrap());
+    diagnostics::event("stage=extract_archive");
     let count = z.len();
     if p["_local_test"] == true && count > 3 * program.split(',').count() + 12 {
         return Err("Unexpected test package entries".into());
@@ -335,16 +342,19 @@ fn prepare(
     }
     for name in program.split(',') {
         if !root.join("image").join(name).is_file() {
+            diagnostics::event("missing_required_xml_or_manifest");
             return Err(format!("{name} 누락").into());
         }
     }
     if kind(p) == "kernel_edl" {
+        diagnostics::event("stage=verify_kernel");
         kernel_edl::verify_images(p, &root.join("image"))?;
         if p["_local_test"] == true {
             return Ok((Some(stage), root));
         }
     }
     if kind(p) == "edl_delta" {
+        diagnostics::event("stage=verify_delta");
         delta::validate(&root.join("image"))?;
     }
     if prepared::save(p, dest).is_ok() {
@@ -442,6 +452,12 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx) -> Result<()> {
             || !text.contains("{All Finished Successfully}")
             || text.contains("{ERROR:")
         {
+            diagnostics::event(&format!(
+                "loader_simulation exit={:?} port_unopened={} complete={}",
+                status.code(),
+                text.contains("COM PORT NOT OPENED"),
+                text.contains("{All Finished Successfully}")
+            ));
             return Err(format!("PC 파일 검사 실패 · {xml} 및 이미지 경로를 확인하세요. 기기에 전송하지 않았습니다.").into());
         }
     }
@@ -456,24 +472,31 @@ fn flash(
     prompts: &Sender<manual_port::Prompt>,
     recovery: Option<&str>,
 ) -> Result<String> {
+    diagnostics::event("stage=initial_usb_check");
     let session = flash_session::Plan::capture(kind(p))?;
+    diagnostics::event("stage=prepare_package");
     let (temporary, firmware) = prepare(p, dir, tx, dl)?;
     let img = firmware.join("image");
+    diagnostics::event("stage=loader_preflight");
     let run_dir = loader_workspace(p, &firmware, tx)?;
     let root = run_dir.path();
     let tools = root.join("tools");
     if kind(p) == "edl_delta" {
+        diagnostics::event("stage=verify_delta");
         delta::validate(&img)?;
     }
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
+    diagnostics::event("stage=connect");
     let (target, mut program) = session.connect(p, tx, recovery)?;
     if manual {
+        diagnostics::event("stage=manual_9008_confirmation");
         manual_port::confirm(prompts, &target, tx)?;
     }
     let port = format!(r"\\.\{}", target.port);
     flash_session::before_transfer(&target)?;
     let loader = Path::new("tools").join(LOADER);
     note(tx, 0.05, "9008 연결됨 · Firehose 로더 전송 중");
+    diagnostics::event("stage=sahara");
     transfer_watch::sahara(
         cmd(tools.join("QSaharaServer.exe"))
             .current_dir(root)
@@ -483,10 +506,12 @@ fn flash(
     thread::sleep(Duration::from_secs(2));
     if manual && kind(p) == "kernel_edl" {
         flash_session::before_transfer(&target)?;
+        diagnostics::event("stage=kernel_readback");
         program = kernel_edl::read_and_route(p, recovery, &tools, &port, dir, tx)?;
     }
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
+        diagnostics::event("stage=delta_base_check");
         program = delta::select(&img, &delta::read(&tools, &port, tx, false)?)?;
         note(tx, 0.09, format!("EDL · {program}"));
     }
@@ -497,6 +522,7 @@ fn flash(
         if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
             return Err("Invalid kernel XML".into());
         }
+        diagnostics::event("stage=verify_kernel");
         kernel_edl::verify_images(p, &img)?;
     }
     if temporary.is_none() && !prepared::valid(p, &firmware) {
@@ -510,9 +536,11 @@ fn flash(
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos()
     ));
+    diagnostics::event("stage=partition_write");
     transfer_watch::write(&mut fh, &log, tx)?;
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
+        diagnostics::event("stage=verify_written_delta");
         delta::verify_after(&img, &delta::read(&tools, &port, tx, true)?)?;
         flash_session::before_transfer(&target)?;
         run(cmd(tools.join("fh_loader.exe"))
@@ -547,6 +575,7 @@ fn task(
                 loader_workspace(p, &root, tx)?;
                 return Ok(format!("검증 완료 · {}", p["title"]));
             }
+            diagnostics::event("stage=obtain_zip");
             let path = obtain(p, &dir, tx, dl)?;
             verify(p, &path, tx)?;
             Ok(format!("검증 완료 · {}", path.display()))
@@ -806,7 +835,12 @@ impl App {
                 sn::submit(token, link, &tx, lang);
                 return;
             }
-            match task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref()) {
+            let trace = diagnostics::begin(n, item.as_ref(), &tx);
+            let result = task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref());
+            if trace.is_some() && !diagnostics::finish(&result, dl.stopped()) {
+                note(&tx, 0., "진단 로그 일부를 저장하지 못했습니다.");
+            }
+            match result {
                 Err(_) if dl.stopped() => note(&tx, 0., download::stopped_label(lang)),
                 Ok(s) => note(&tx, 1., s),
                 Err(e) => note(&tx, -1., format!("중단 · {e}")),
@@ -1193,9 +1227,11 @@ fn main() -> Result<()> {
             verify(p, &dir.join(p["file"].as_str().unwrap()), &tx)?;
             let image = root.join("image");
             if kind(p) == "edl_delta" {
+                diagnostics::event("stage=verify_delta");
                 delta::validate(&image)?;
             }
             if kind(p) == "kernel_edl" {
+                diagnostics::event("stage=verify_kernel");
                 kernel_edl::verify_images(p, &image)?;
             }
             if package_category(p) == 0 {

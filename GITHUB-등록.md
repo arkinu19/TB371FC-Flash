@@ -1,4 +1,4 @@
-# TB371FC Flash v1.4.0 등록 안내
+# TB371FC Flash v1.4.1 등록 안내
 
 [펌웨어 저장소](https://github.com/arkinu19/TB371FC-OneUI9/releases)에 **공개 정식 릴리스**를 만듭니다. 한 릴리스에 tb371fc-flash-v1.json 하나와 그 안에 나열된 파일을 함께 올립니다. 초안과 프리릴리스는 표시되지 않습니다. 태그와 표시 제목에 특정 버전 번호를 넣을 필요가 없습니다.
 

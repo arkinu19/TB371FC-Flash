@@ -369,10 +369,12 @@ fn check_boot(mut prop: impl FnMut(&str) -> Result<String>) -> Result<String> {
         ("sys.boot_completed", "1"),
         ("sys.powerctl", ""),
     ] {
+        diagnostics::event(&format!("kernel_check={key}"));
         if prop(key)? != expected {
             return Err(format!("커널 설치 조건 불일치 ({key})").into());
         }
     }
+    diagnostics::event("kernel_check=vbmeta_digest_format");
     let digest = prop("ro.boot.vbmeta.digest")?.to_ascii_lowercase();
     if !releases::sha_text(&digest) {
         return Err("부팅 정보 또는 커널 버전 불일치".into());
@@ -382,6 +384,7 @@ fn check_boot(mut prop: impl FnMut(&str) -> Result<String>) -> Result<String> {
 
 pub fn preflight(id: &str, p: &Value, recovery: Option<&str>) -> Result<String> {
     let digest = check_boot(|key| flash_session::adb(&["-s", id, "shell", "getprop", key]))?;
+    diagnostics::event("kernel_check=source_base");
     let local = local_base(&home().join("packages/Test-Kernels"), &digest)?;
     if let (Some(known), Some(selected)) = (local.as_deref(), recovery) {
         if known != selected {

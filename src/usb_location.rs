@@ -1,5 +1,17 @@
-//! Match a physical USB port across re-enumeration. Keep identifiers out of diagnostics.
+//! Identify a physical USB port within the current transport mode. Keep identifiers out of diagnostics.
 use super::*;
+use crate::diagnostics::event;
+
+fn reject(reason: &str) -> Box<dyn std::error::Error> {
+    event(&format!("USB location rejected reason={reason}"));
+    UNKNOWN.into()
+}
+fn cm(stage: &str, rc: u32) -> Result<()> {
+    if rc != CR_SUCCESS {
+        return Err(reject(&format!("{stage} cm=0x{rc:08X}")));
+    }
+    Ok(())
+}
 use windows_sys::Win32::Devices::{
     DeviceAndDriverInstallation::*,
     Properties::{DEVPKEY_Device_LocationPaths, DEVPROP_TYPE_STRING_LIST},
@@ -19,16 +31,19 @@ pub fn fixture(n: u32) -> Location {
 fn strings(data: &[u16]) -> Result<Vec<String>> {
     // CM may leave extra zero padding if the list shrank after the size query.
     if !data.ends_with(&[0, 0]) {
-        return Err(UNKNOWN.into());
+        return Err(reject("multi_sz_terminator"));
     }
-    let end = data.iter().rposition(|&c| c != 0).ok_or(UNKNOWN)?;
+    let end = data
+        .iter()
+        .rposition(|&c| c != 0)
+        .ok_or_else(|| reject("multi_sz_empty"))?;
     data[..=end]
         .split(|&c| c == 0)
         .map(|s| {
             if s.is_empty() {
-                return Err(UNKNOWN.into());
+                return Err(reject("multi_sz_entry_empty"));
             }
-            String::from_utf16(s).map_err(|_| UNKNOWN.into())
+            String::from_utf16(s).map_err(|_| reject("multi_sz_encoding"))
         })
         .collect()
 }
@@ -72,29 +87,44 @@ fn adb_id(serial: &str, ids: &[u16]) -> Result<String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
     {
-        return Err(UNKNOWN.into());
+        return Err(reject("adb_transport_not_usb_serial"));
     }
     let mut found = None;
+    let mut physical = 0;
+    let mut matches = 0;
+    let mut interfaces = 0;
+    let mut exact = false;
     for id in strings(ids)? {
         let Some(device) = usb(&id) else { continue };
-        if !device.interface && device.instance.eq_ignore_ascii_case(serial) {
-            if found.is_some() || device.instance != serial {
-                return Err(UNKNOWN.into());
-            }
+        if device.interface {
+            interfaces += 1;
+            continue;
+        }
+        physical += 1;
+        if device.instance.eq_ignore_ascii_case(serial) {
+            matches += 1;
+            exact |= device.instance == serial;
             found = Some(id);
         }
     }
-    found.ok_or_else(|| UNKNOWN.into())
+    event(&format!("USB adb_lookup physical={physical} interfaces={interfaces} matches={matches} exact_case={exact}"));
+    if matches > 1 {
+        return Err(reject("adb_multiple_physical_matches"));
+    }
+    found.ok_or_else(|| reject("adb_no_physical_match"))
 }
 
 fn device_id(node: u32) -> Result<String> {
     let mut data = [0u16; MAX_DEVICE_ID_LEN as usize];
     // SAFETY: the output length is in UTF-16 units and includes room for the terminator.
-    if unsafe { CM_Get_Device_IDW(node, data.as_mut_ptr(), data.len() as u32, 0) } != CR_SUCCESS {
-        return Err(UNKNOWN.into());
-    }
-    let end = data.iter().position(|&c| c == 0).ok_or(UNKNOWN)?;
-    String::from_utf16(&data[..end]).map_err(|_| UNKNOWN.into())
+    cm("CM_Get_Device_IDW", unsafe {
+        CM_Get_Device_IDW(node, data.as_mut_ptr(), data.len() as u32, 0)
+    })?;
+    let end = data
+        .iter()
+        .position(|&c| c == 0)
+        .ok_or_else(|| reject("device_id_terminator"))?;
+    String::from_utf16(&data[..end]).map_err(|_| reject("device_id_encoding"))
 }
 
 fn location(data: &[u16]) -> Result<Location> {
@@ -108,9 +138,11 @@ fn location(data: &[u16]) -> Result<Location> {
         };
         // Host aliases can differ, but they must describe the same root and port chain.
         if first_chain.get_or_insert_with(|| chain.to_owned()).as_str() != chain {
-            return Err(UNKNOWN.into());
+            return Err(reject("conflicting_port_chains"));
         }
-        let (root, ports) = chain.split_once(")#").ok_or(UNKNOWN)?;
+        let (root, ports) = chain
+            .split_once(")#")
+            .ok_or_else(|| reject("missing_port_chain"))?;
         if host.is_empty()
             || root.parse::<u32>().is_err()
             || !ports.split('#').all(|part| {
@@ -120,14 +152,27 @@ fn location(data: &[u16]) -> Result<Location> {
                     .is_some_and(|n| n > 0)
             })
         {
-            return Err(UNKNOWN.into());
+            return Err(reject("invalid_port_chain"));
         }
         paths.push(path);
     }
     paths.sort_unstable();
     paths.dedup();
     if paths.is_empty() {
-        return Err(UNKNOWN.into());
+        return Err(reject("no_usb_root_path"));
+    }
+    // Preserve the entire PCI controller path. A redundant ACPI alias may be
+    // present in one enumeration only. Never compare port numbers in isolation.
+    let pci = paths.iter().filter(|p| p.starts_with("PCIROOT(")).count();
+    event(&format!(
+        "USB location paths={} pci_paths={pci}",
+        paths.len()
+    ));
+    if pci > 1 {
+        return Err(reject("conflicting_pci_controllers"));
+    }
+    if pci == 1 {
+        paths.retain(|p| !p.starts_with("ACPI("));
     }
     Ok(Location(paths))
 }
@@ -148,45 +193,52 @@ fn physical_location(node: u32, expected_id: &str) -> Result<Location> {
             0,
         )
     };
-    if rc != CR_SUCCESS
-        || kind != DEVPROP_TYPE_STRING_LIST
-        || bytes % 2 != 0
-        || device_id(node)? != expected_id
-    {
-        return Err(UNKNOWN.into());
+    cm("CM_Get_DevNode_PropertyW.LocationPaths", rc)?;
+    if kind != DEVPROP_TYPE_STRING_LIST || bytes % 2 != 0 {
+        return Err(reject(&format!(
+            "invalid_property type={kind} bytes={bytes}"
+        )));
     }
-    location(data.get(..bytes as usize / 2).ok_or(UNKNOWN)?)
+    if !device_id(node)?.eq_ignore_ascii_case(expected_id) {
+        return Err(reject("device_changed"));
+    }
+    location(
+        data.get(..bytes as usize / 2)
+            .ok_or_else(|| reject("location_oversized"))?,
+    )
 }
 
 pub fn for_adb(serial: &str) -> Result<Location> {
-    let id = adb_id(serial, &edl::device_ids()?)?;
+    let ids = edl::device_ids().inspect_err(|_| event("USB enumeration failed"))?;
+    let id = adb_id(serial, &ids)?;
     let wide: Vec<_> = id.encode_utf16().chain([0]).collect();
     let mut node = 0;
     // SAFETY: wide is NUL-terminated and node is writable. No phantom nodes.
-    if unsafe { CM_Locate_DevNodeW(&mut node, wide.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) }
-        != CR_SUCCESS
-    {
-        return Err(UNKNOWN.into());
-    }
+    cm("CM_Locate_DevNodeW", unsafe {
+        CM_Locate_DevNodeW(&mut node, wide.as_ptr(), CM_LOCATE_DEVNODE_NORMAL)
+    })?;
     physical_location(node, &id)
 }
 
 pub fn for_node(node: u32) -> Result<Location> {
     let id = device_id(node)?;
-    let device = usb(&id).ok_or(UNKNOWN)?;
+    let device = usb(&id).ok_or_else(|| reject("edl_invalid_device"))?;
     if !device.interface {
         return physical_location(node, &id);
     }
     // Only ascend from a composite interface to its physical device, never to a hub.
     let mut parent = 0;
     // SAFETY: parent is a live writable DEVINST.
-    if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS {
-        return Err(UNKNOWN.into());
-    }
+    cm("CM_Get_Parent", unsafe {
+        CM_Get_Parent(&mut parent, node, 0)
+    })?;
     let parent_id = device_id(parent)?;
-    let physical = usb(&parent_id).ok_or(UNKNOWN)?;
-    if physical.interface || physical.hardware != device.hardware || device_id(node)? != id {
-        return Err(UNKNOWN.into());
+    let physical = usb(&parent_id).ok_or_else(|| reject("edl_invalid_parent"))?;
+    if physical.interface
+        || physical.hardware != device.hardware
+        || !device_id(node)?.eq_ignore_ascii_case(&id)
+    {
+        return Err(reject("edl_parent_mismatch"));
     }
     physical_location(parent, &parent_id)
 }
@@ -204,13 +256,29 @@ mod tests {
     }
 
     #[test]
+    fn diagnostic_identifies_usb_failure_without_serial() {
+        let (tx, _rx) = mpsc::channel();
+        let file = diagnostics::begin(1, None, &tx).unwrap();
+        let err = adb_id("PRIVATE_SERIAL", &list(&[r"USB\VID_1234&PID_5678\OTHER"])).unwrap_err();
+        assert!(diagnostics::finish(&Err(err), false));
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("adb_no_physical_match")
+                && text.contains("matches=0")
+                && text.contains("result=failed")
+        );
+        assert!(!text.contains("PRIVATE_SERIAL") && !text.contains("OTHER"));
+        fs::remove_file(file).unwrap();
+    }
+    #[test]
     fn exact_unique_physical_instance() {
         let parent = r"USB\VID_17EF&PID_0001\ABC123";
         let child = r"USB\VID_17EF&PID_0001&MI_01\ABC123";
         let other = r"USB\VID_1234&PID_0002\ABC123";
         let ids = list(&[child, parent, r"USB\VID_17EF&PID_0001\ABC1234"]);
         assert!(adb_id("ABC123", &ids).unwrap() == parent);
-        for bad in ["ABC", "abc123", "", "5&0&1", "host:5555"] {
+        assert_eq!(adb_id("abc123", &ids).unwrap(), parent);
+        for bad in ["ABC", "", "5&0&1", "host:5555"] {
             assert!(adb_id(bad, &ids).is_err());
         }
         assert!(adb_id("ABC123", &list(&[child])).is_err());
@@ -223,6 +291,17 @@ mod tests {
         assert!(adb_id("host:5555", &list(&[r"USB\VID_17EF&PID_0001\host:5555"])).is_err());
     }
 
+    #[test]
+    fn pci_alias_requires_same_controller_and_ports() {
+        let pci = "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)";
+        let other = "PCIROOT(0)#PCI(1500)#USBROOT(0)#USB(3)";
+        let acpi = "ACPI(_SB_)#ACPI(XHC_)#USBROOT(0)#USB(3)";
+        let both = location(&list(&[pci, acpi])).unwrap();
+        assert!(both == fixture(3));
+        assert!(both != location(&list(&[other, acpi])).unwrap());
+        assert!(location(&list(&[pci, other])).is_err());
+        assert!(location(&list(&[pci, &acpi.replace("USB(3)", "USB(1)")])).is_err());
+    }
     #[test]
     fn compare_full_port_chain() {
         let path = "PCIROOT(0)#PCI(1400)#USBROOT(0)#USB(3)";

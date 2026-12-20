@@ -45,9 +45,16 @@ fn classify(adb: &str, fast: &str) -> Result<Android> {
 }
 
 fn android() -> Result<Android> {
+    diagnostics::event("stage=adb_enumerate");
     let a = adb(&["devices"])?;
+    diagnostics::event("stage=fastboot_enumerate");
     let _guard = monitor::fastboot_guard();
     let f = monitor::list(tool("fastboot.exe").arg("devices")).map_err(|_| "Fastboot 조회 실패")?;
+    diagnostics::event(&format!(
+        "adb_count={} fastboot_count={}",
+        a.lines().skip(1).filter(|l| !l.trim().is_empty()).count(),
+        f.lines().filter(|l| !l.trim().is_empty()).count()
+    ));
     classify(&a, &f)
 }
 
@@ -95,14 +102,23 @@ fn needs_android(profile: &str, attached: bool) -> bool {
 
 impl Plan {
     pub fn capture(profile: &str) -> Result<Self> {
+        diagnostics::event("stage=edl_driver_probe");
         let port = edl::preflight()?;
+        diagnostics::event(&format!("edl_attached={}", port.is_some()));
         let android = android()?;
+        diagnostics::event(match &android {
+            Android::Authorized(_) => "adb=authorized",
+            Android::Inactive(_) => "adb=inactive",
+            Android::Absent => "adb=absent",
+        });
+        diagnostics::event("stage=usb_location");
         let adb_only = needs_android(profile, port.is_some());
         choose(android, port, adb_only, usb_location::for_adb)
     }
 
     fn unchanged(&self, current: &Self) -> Result<()> {
         if self != current {
+            diagnostics::event("transport_changed_before_reboot=true");
             return Err(edl::CHANGED.into());
         }
         Ok(())
@@ -120,6 +136,7 @@ impl Plan {
         let mut program = rom_programs(p);
         let target = match &self {
             Self::Automatic(id, _) => {
+                diagnostics::event("stage=device_eligibility");
                 if k == "kernel_edl" {
                     program = kernel_edl::preflight(id, p, recovery)?;
                 } else if k == "stock_kernel" {
@@ -135,7 +152,9 @@ impl Plan {
                 }
                 self.unchanged(&Self::capture(k)?)?;
                 note(tx, 0., edl_prompt(true));
+                diagnostics::event("stage=reboot_edl");
                 adb(&["-s", id, "reboot", "edl"])?;
+                diagnostics::event("stage=wait_9008");
                 edl::wait(tx)?
             }
             Self::Attached(t) => {
@@ -147,9 +166,13 @@ impl Plan {
             }
             Self::Manual(_) => {
                 note(tx, 0., edl_prompt(false));
+                diagnostics::event("stage=wait_9008");
                 edl::wait(tx)?
             }
         };
+        // Firmware mode changes can enumerate on a different controller path.
+        // Only recheck the acquired 9008 target within that mode.
+        diagnostics::event("stage=edl_target_acquired");
         Ok((target, program))
     }
 }
@@ -158,6 +181,7 @@ pub fn before_transfer(target: &edl::Target) -> Result<()> {
     if android()? != Android::Absent {
         return Err(edl::MULTIPLE.into());
     }
+    diagnostics::event("stage=recheck_9008");
     edl::recheck(target)
 }
 
@@ -173,11 +197,41 @@ mod tests {
             std::env::var_os("TB371FC_QA_READ_ONLY_USB").is_some(),
             "Set TB371FC_QA_READ_ONLY_USB to opt in"
         );
+        let (tx, _rx) = mpsc::channel();
+        let path = diagnostics::begin(1, None, &tx).unwrap();
         let plan = Plan::capture("oneui_full").unwrap();
         assert!(matches!(plan, Plan::Automatic(..)));
         plan.unchanged(&Plan::capture("oneui_full").unwrap())
             .unwrap();
-        println!("USB location matched across two ADB enumerations");
+        // End the probe here and exercise the no-write failure report.
+        diagnostics::event("qa=simulated_stop_before_reboot");
+        assert!(diagnostics::finish(&Err(edl::CHANGED.into()), false));
+        let report = fs::read_to_string(&path).unwrap();
+        assert!(report.contains("result=failed") && report.matches("matches=1").count() >= 2);
+        if let Plan::Automatic(id, _) = plan {
+            assert!(!report.contains(&id));
+        }
+        println!("USB location matched twice and simulated stop was logged without raw serial");
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    #[ignore = "requires one previously attached 9008 device, enumeration only"]
+    fn verify_attached_9008_diagnostics() {
+        assert!(std::env::var_os("TB371FC_QA_READ_ONLY_USB").is_some());
+        let (tx, _rx) = mpsc::channel();
+        let path = diagnostics::begin(1, None, &tx).unwrap();
+        let plan = Plan::capture("kernel_edl").unwrap();
+        assert!(matches!(plan, Plan::Attached(..)));
+        plan.unchanged(&Plan::capture("kernel_edl").unwrap())
+            .unwrap();
+        diagnostics::event("qa=simulated_stop_before_transfer");
+        assert!(diagnostics::finish(&Err("test stop".into()), false));
+        let report = fs::read_to_string(&path).unwrap();
+        assert!(
+            report.contains("result=failed") && report.matches("edl_attached=true").count() == 2
+        );
+        assert!(!report.contains("VID_") && !report.contains("PCIROOT"));
+        fs::remove_file(path).unwrap();
     }
     #[test]
     fn reject_mixed_transports_and_ambiguous_adb() {

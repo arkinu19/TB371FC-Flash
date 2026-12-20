@@ -104,14 +104,22 @@ pub(crate) fn device_ids() -> Result<Vec<u16>> {
     for _ in 0..3 {
         let mut size = 0;
         // SAFETY: filter is a static terminated string, size is in UTF-16 units.
-        if unsafe { CM_Get_Device_ID_List_SizeW(&mut size, filter, flags) } != CR_SUCCESS {
+        let rc = unsafe { CM_Get_Device_ID_List_SizeW(&mut size, filter, flags) };
+        if rc != CR_SUCCESS {
+            diagnostics::event(&format!("CM_Get_Device_ID_List_SizeW cm=0x{rc:08X}"));
             break;
         }
         let mut ids = vec![0u16; size as usize];
         match unsafe { CM_Get_Device_ID_ListW(filter, ids.as_mut_ptr(), size, flags) } {
             CR_SUCCESS => return Ok(ids),
-            CR_BUFFER_SMALL => continue, // hotplug between the two calls
-            _ => break,
+            CR_BUFFER_SMALL => {
+                diagnostics::event("usb_enumeration=hotplug_retry");
+                continue;
+            }
+            rc => {
+                diagnostics::event(&format!("CM_Get_Device_ID_ListW cm=0x{rc:08X}"));
+                break;
+            }
         }
     }
     Err("9008 조회 실패".into())
@@ -314,7 +322,18 @@ fn checked(state: Probe, published: impl FnOnce() -> Driver) -> Result<Option<Ta
 }
 
 pub fn preflight() -> Result<Option<Target>> {
-    checked(probe()?, published_driver)
+    let state = probe()?;
+    match &state {
+        Probe::Pending(d) => diagnostics::event(&format!("edl_pending={d:?}")),
+        Probe::Multiple => diagnostics::event("edl_multiple=true"),
+        Probe::Connected(_) => diagnostics::event("edl_driver=connected"),
+        Probe::Empty => {}
+    }
+    checked(state, || {
+        let d = published_driver();
+        diagnostics::event(&format!("edl_driver={d:?}"));
+        d
+    })
 }
 
 pub fn recheck(target: &Target) -> Result<()> {
