@@ -145,7 +145,18 @@ impl Plan {
         let target = match &self {
             Self::Automatic(id, _) => {
                 diagnostics::event("stage=device_eligibility");
-                if k == "kernel_edl" {
+                if k == "edl_force49" {
+                    for (key, val) in [("ro.product.vendor.device","TB371FC"), ("ro.product.board","spinel"),
+                        ("ro.boot.slot_suffix","_a"), ("sys.boot_completed","1"), ("sys.powerctl","")] {
+                        if adb(&["-s",id,"shell","getprop",key])? != val {
+                            return Err(format!("TB371FC · {key}").into());
+                        }
+                    }
+                    let nodes = adb(&["-s",id,"shell","ls","/dev/block/mapper"])?.to_ascii_lowercase();
+                    if nodes.contains("-cow") || nodes.contains("snapshot") {
+                        return Err("OTA snapshot".into());
+                    }
+                } else if k == "kernel_edl" {
                     kernel_edl::preflight(id)?;
                 } else if k == "stock_kernel" {
                     let (checked, path) = stock_kernel::preflight(p, recovery)?;
@@ -176,6 +187,40 @@ impl Plan {
         diagnostics::event("stage=edl_target_acquired");
         Ok((target, program))
     }
+}
+
+fn force_booted(id: &str) -> bool {
+    const DIGEST: &str = "fa0413cc2560e98348b7ca1d9d4b974f8b39b7f6ac0d5b6a78ed6ecd64ccbd62";
+    require_adb().ok().as_deref() == Some(id) &&
+        [("sys.boot_completed","1"), ("ro.boot.slot_suffix","_a"),
+         ("ro.boot.vbmeta.digest",DIGEST)].iter().all(|(key,val)|
+            adb(&["-s",id,"shell","getprop",key]).ok().as_deref() == Some(*val))
+}
+
+pub fn verify_force_boot(id:&str, prompts:&Sender<manual_port::Prompt>, tx:&Tx) -> Result<String> {
+    note(tx,0.99,"R12 부팅 확인 중");
+    let until = std::time::Instant::now() + Duration::from_secs(180);
+    while std::time::Instant::now() < until {
+        thread::sleep(Duration::from_secs(5));
+        if !force_booted(id) { continue; }
+        note(tx,0.99,"R12 부팅 확인 완료");
+        if !manual_port::offer_cleanup(prompts) {
+            return Ok("R12 부팅 확인 완료".into());
+        }
+        let shell = |s:&str| adb(&["-s",id,"shell",s]);
+        if !force_booted(id) || shell("am get-current-user")? != "0"
+            || shell("cmd user is-user-unlocked")? != "true"
+            || shell("ls -A /sdcard/OTA")?.to_ascii_lowercase().lines()
+                .any(|s| s.ends_with(".zip") || s == "rollback") {
+            return Err("OTA 폴더와 기본 사용자 잠금 해제 상태를 확인하세요.".into());
+        }
+        if shell("cd /sdcard/OTA && set -C && : > rollback && echo READY")? != "READY" {
+            return Err("OTA 폴더와 기본 사용자 잠금 해제 상태를 확인하세요.".into());
+        }
+        adb(&["-s",id,"reboot"])?;
+        return Ok("OTA 패치 제거 요청 완료 · 재부팅 후 확인하세요.".into());
+    }
+    Ok("기록 완료 · 부팅 미확인".into())
 }
 
 pub fn before_transfer(target: &edl::Target) -> Result<()> {

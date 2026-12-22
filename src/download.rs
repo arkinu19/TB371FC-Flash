@@ -149,10 +149,10 @@ impl Job {
             *guard = None;
         }
     }
-    pub fn preview() -> Self {
+    pub fn preview(size: Option<u64>) -> Self {
         let job = Self::default();
-        let total = 6 * G;
-        let count = 6;
+        let total = size.unwrap_or(6 * G);
+        let count = total.div_ceil(G) as usize;
         let part = Part {
             before: 0,
             length: total,
@@ -248,6 +248,8 @@ impl Job {
                     .arg(local);
             } else {
                 if !url.starts_with("https://github.com/arkinu19/TB371FC-OneUI9/releases/download/")
+                    && !url.starts_with(crate::ota_edl::DOWNLOAD)
+                    && !url.starts_with(crate::kota_feed::DOWNLOAD)
                 {
                     return Err("Invalid download source".into());
                 }

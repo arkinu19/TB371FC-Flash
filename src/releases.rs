@@ -23,7 +23,7 @@ pub struct Feed {
     pub tags: Releases,
 }
 
-fn token(s: &str, max: usize) -> bool {
+pub(super) fn token(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.as_bytes()[0].is_ascii_alphanumeric()
@@ -142,6 +142,7 @@ fn parse_inner(data: &Value, local: bool) -> Result<Vec<Value>> {
     let mut parsed = items.clone();
     for p in &mut parsed {
         p.as_object_mut().unwrap().remove("_sources");
+        p.as_object_mut().unwrap().remove("_kota");
         p.as_object_mut().unwrap().remove("_whole_asset");
         if local {
             p["_local_test"] = true.into();
@@ -167,7 +168,7 @@ pub fn label(p: &Value, lang: usize) -> &str {
         .or_else(|| p["title"].as_str())
         .unwrap_or("Firmware")
 }
-fn release_tag(r: &Value) -> Option<&str> {
+pub(super) fn release_tag(r: &Value) -> Option<&str> {
     let t = r["tag_name"].as_str()?;
     (r["draft"] == false && r["prerelease"] == false && token(t, 96)).then_some(t)
 }
@@ -239,7 +240,7 @@ pub fn match_assets(data: &Value, items: &[Value]) -> Releases {
     found
 }
 
-fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Option<Vec<u8>>> {
+pub(super) fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Option<Vec<u8>>> {
     let mut c = cmd(r"C:\Windows\System32\curl.exe");
     c.args([
         "-q",
@@ -389,7 +390,9 @@ fn collect(
     }
     feed
 }
-fn release_inventory(mut read_page: impl FnMut(usize) -> Result<Vec<Value>>) -> Result<Value> {
+pub(super) fn release_inventory(
+    mut read_page: impl FnMut(usize) -> Result<Vec<Value>>,
+) -> Result<Value> {
     let mut inventory = Vec::new();
     for page in 1..=MAX_RELEASE_PAGES {
         let rows = read_page(page)?;
@@ -413,7 +416,7 @@ fn release_inventory(mut read_page: impl FnMut(usize) -> Result<Vec<Value>>) -> 
     Err("GitHub release inventory exceeds the supported page limit".into())
 }
 
-fn cached_manifest(url: &str, n: u64, digest: &str, seconds: u32) -> Result<Vec<u8>> {
+pub(super) fn cached_manifest(url: &str, n: u64, digest: &str, seconds: u32) -> Result<Vec<u8>> {
     static CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(bytes) = cache
@@ -440,6 +443,32 @@ fn cached_manifest(url: &str, n: u64, digest: &str, seconds: u32) -> Result<Vec<
     Ok(bytes)
 }
 
+pub fn asset_url(tag: &str, asset: &str) -> Result<String> {
+    if let Some(rest) = tag.strip_prefix("kota:") {
+        let (id, name) = rest.split_once(':').ok_or("Invalid kernel download")?;
+        if !token(id, 96) || !token(name, 120) || !name.ends_with(".kota") {
+            return Err("Invalid kernel download".into());
+        }
+        return Ok(format!("{}{id}/{name}", kota_feed::DOWNLOAD));
+    }
+    let (base, id) = match tag.strip_prefix("ota:") {
+        Some(id) => (ota_edl::DOWNLOAD.trim_end_matches('/'), id),
+        None => (RELEASES, tag),
+    };
+    if !token(id, 96) || !token(asset, 144) {
+        return Err("Invalid asset location".into());
+    }
+    Ok(format!("{base}/{id}/{asset}"))
+}
+// Main inventory still refreshes every 90s; avoid exhausting GitHub's public API
+// allowance by reusing the supplementary repositories between manual refreshes.
+type Supplements = (Value, Vec<(String, Value)>);
+static SUPPLEMENTS: OnceLock<Mutex<Option<(std::time::Instant, Supplements)>>> = OnceLock::new();
+pub fn clear_supplements() {
+    if let Some(cache) = SUPPLEMENTS.get() {
+        *cache.lock().unwrap() = None
+    }
+}
 pub fn fetch() -> Result<Feed> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
@@ -453,6 +482,19 @@ pub fn fetch() -> Result<Feed> {
         Some(bytes) => parse(&serde_json::from_slice(&bytes)?)?,
         None => Vec::new(),
     };
+    let cache = SUPPLEMENTS.get_or_init(|| Mutex::new(None));
+    let cached = cache
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|(t, _)| t.elapsed() < Duration::from_secs(600))
+        .map(|(_, v)| v.clone());
+    let kernels = cached
+        .is_none()
+        .then(|| thread::spawn(|| kota_feed::fetch().ok()));
+    let ota = cached
+        .is_none()
+        .then(|| thread::spawn(|| ota_edl::fetch().ok()));
     let remote = release_inventory(|page| {
         let url = format!("{API}?per_page={RELEASE_PAGE_SIZE}&page={page}");
         let bytes =
@@ -467,6 +509,32 @@ pub fn fetch() -> Result<Feed> {
         unavailable |= result.is_err();
         result
     });
+    let (inventory, extra) = if let Some((a, b)) = cached {
+        (Some(a), Some(b))
+    } else {
+        let a = ota.and_then(|t| t.join().ok().flatten());
+        let (b, partial) = match kernels.and_then(|t| t.join().ok().flatten()) {
+            Some((items, partial)) => (Some(items), partial),
+            None => (None, true),
+        };
+        unavailable |= partial;
+        if let (Some(i), Some(k)) = (&a, &b) {
+            if !partial && !k.is_empty() {
+                *cache.lock().unwrap() = Some((std::time::Instant::now(), (i.clone(), k.clone())));
+            }
+        }
+        (a, b)
+    };
+    if let Some(i) = inventory {
+        ota_edl::append(&mut feed, &i)
+    } else {
+        unavailable = true;
+    }
+    if let Some(k) = extra {
+        kota_feed::append(&mut feed, k)
+    } else {
+        unavailable = true;
+    }
     feed.partial = unavailable;
     if unavailable && feed.items.is_empty() {
         return Err("GitHub release manifest download incomplete".into());
@@ -521,6 +589,28 @@ mod tests {
             {"name":format!("{}.001",row["file"].as_str().unwrap()),"state":"uploaded","size":2,"digest":format!("sha256:{}", "a".repeat(64))},
             {"name":MANIFEST,"state":"uploaded","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}
         ]})
+    }
+    #[test]
+    fn force49_release_requires_every_verified_part() {
+        let bytes = include_bytes!("force49_catalog.json");
+        let row = &parse(&serde_json::from_slice(bytes).unwrap()).unwrap()[0];
+        let mut r = release(row,bytes);
+        let assets = r["assets"].as_array_mut().unwrap();
+        assets.remove(0);
+        for (i,h) in row["parts"].as_array().unwrap().iter().enumerate() {
+            assets.push(json!({"name":format!("{}.{:03}",row["file"].as_str().unwrap(),i+1),
+                "state":"uploaded","size":G.min(row["size"].as_u64().unwrap()-G*i as u64),
+                "digest":format!("sha256:{}",h.as_str().unwrap())}));
+        }
+        let load = |release:&Value| collect(vec![],&json!([release]),|_,_,_|Ok(bytes.to_vec()));
+        let feed = load(&r);
+        assert_eq!(feed.items.len(),1);
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(source(row,dir.path(),&Some(feed.tags),false),"GitHub");
+        r["assets"][1]["digest"] = "sha256:bad".into();
+        assert!(load(&r).items.is_empty());
+        r["assets"].as_array_mut().unwrap().remove(1);
+        assert!(load(&r).items.is_empty());
     }
     #[test]
     fn title_comes_from_feed_in_selected_language() {

@@ -8,11 +8,11 @@ use windows_sys::Win32::Security::Cryptography::{
 };
 
 const PUBLIC_KEY: &[u8] = include_bytes!("../kernel-edl/kernel-public.blob");
-const MAX_INDEX_BYTES: usize = 60_000;
+pub(super) const MAX_INDEX_BYTES: usize = 512 * 1024;
 const SIGNATURE_BYTES: usize = 384; // The pinned RSA key has a 3072-bit modulus.
 
 pub(super) fn verify(index: &str) -> bool {
-    if index.len() > MAX_INDEX_BYTES {
+    if index.len() > MAX_INDEX_BYTES || !index.bytes().all(|b| matches!(b, b' '..=b'~' | b'\n')) {
         return false;
     }
     let Some((body, encoded)) = index.strip_suffix('\n').and_then(|s| s.rsplit_once('\n')) else {

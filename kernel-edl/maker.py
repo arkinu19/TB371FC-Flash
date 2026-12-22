@@ -29,10 +29,10 @@ def roots():
     except (OSError, ValueError, TypeError, KeyError):
         pass
     for parent in [HOME, *HOME.parents]:
-        for d in (parent / "work" / "kernel-v3", parent / "kernel-v3"):
-            if d.is_dir():
+        for d in (parent / "work", parent):
+            if any(p.is_dir() for p in d.glob("kernel-v[0-9]*")):
                 return d
-    return HOME / "kernel-v3"
+    return HOME / "work"
 
 
 def sign(body):
@@ -162,7 +162,7 @@ def make(row, status, signer=sign):
         (stage / "kernel_manifest.kmi").write_bytes(signer(body))
         folder = Path(tmp) / "package"
         status("Flash용 EDL 패키지 생성 중")
-        edl.build(stage, folder, family, num, stage / f"TB371FC-{family}.kota")
+        edl.build(stage, folder, family, num, stage / f"TB371FC-{family}.kota", display_version=row.get("display_version"))
         status("서명, ZIP, 이미지 및 XML 재검증 중")
         verify(folder, row)
         folder.rename(final)
@@ -358,7 +358,7 @@ class App:
             return
         if messagebox.askokcancel(
             "서명 및 제작 확인",
-            f"{row['label']}  ·  {NAMES.get(row['family'],row['family'])}  #{row['build']}  ·  {row['base']}\n{row['path']}\n\nAVB 검증을 마친 신뢰할 수 있는 빌드인지 확인하세요.\n기존 Windows 키로 목록을 서명하고 패키지를 만듭니다.\n기기에 기록하지 않습니다.",
+            f"{('V'+str(row['display_version'])) if row.get('display_version') else row['label']}  ·  {NAMES.get(row['family'],row['family'])}  #{row['build']}  ·  {row['base']}\n{row['path']}\n\nAVB 검증을 마친 신뢰할 수 있는 빌드인지 확인하세요.\n기존 Windows 키로 목록을 서명하고 패키지를 만듭니다.\n기기에 기록하지 않습니다.",
         ):
             self.run("made", lambda: make(row, lambda s: self.q.put(("status", s))))
 
@@ -402,7 +402,7 @@ class App:
                             "end",
                             iid=str(i),
                             values=(
-                                r["label"],
+                                f"V{r['display_version']}" if r.get("display_version") else r["label"],
                                 NAMES.get(r["family"], r["family"]),
                                 f"#{r['build']}" if r["build"] else "—",
                                 r["base"],

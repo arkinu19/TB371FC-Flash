@@ -236,10 +236,14 @@ impl App {
     pub(super) fn clear_consent(&mut self) {
         self.ack = false;
         self.kernel_base = None;
+        self.base_hint = None;
         self.confirm.clear();
         self.review = false;
     }
     fn navigate(&mut self, next: usize) {
+        self.force_list = false;
+        self.force_backup = false;
+        self.force_warning = false;
         if next != self.tab {
             self.sn = Default::default();
             self.link = None;
@@ -248,6 +252,7 @@ impl App {
         self.clear_consent();
     }
     pub(super) fn workspace(&mut self, ctx: &egui::Context, tr: &Translate<'_>, lang: usize) {
+        let was_warning = self.force_warning;
         let readonly = std::env::args().any(|v| matches!(v.as_str(), "--preview" | "--ui-smoke"));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG))
@@ -295,6 +300,9 @@ impl App {
                     _ => self.firmware(&mut inner, body, s, tr, lang, busy, transfer),
                 }
             });
+        if self.force_warning {
+            self.show_force_warning(ctx, lang, !was_warning);
+        }
     }
     fn chrome(
         &mut self,
@@ -419,7 +427,7 @@ impl App {
         }
         let off = if s.small { 5. } else { 9. };
         let h = if s.small { 35. } else { 44. };
-        let current = if self.tab == 0 { 3 } else { self.tab };
+        let current = if self.force_list { usize::MAX } else if self.tab == 0 { 3 } else { self.tab };
         let stock = if lang == 6 {
             "Сток ZUI".to_owned()
         } else {
@@ -476,6 +484,21 @@ impl App {
                 title
             };
             res.on_hover_text(tip);
+        }
+        let y = nav.top() + 3. * (h + 4.) + 3. * off;
+        let w = nav.width() - 2. * off;
+        divider(ui, nav.left() + off, y, w);
+        let start = y + off;
+        line(ui, area(nav.left() + off, start, w, s.row), "R12 + #49 EDL", s.body, ACCENT, true);
+        let labels = force49::labels(lang);
+        for (i, label) in [labels.backup, labels.root].into_iter().enumerate() {
+            line(ui, area(nav.left() + off, start + (1. + i as f32) * s.row, w, s.row),
+                label, s.body - 1.5, if i == 0 { SOFT } else { WARN }, false);
+        }
+        if sized_button(ui, area(nav.left() + off, start + 3. * s.row + off, w, h),
+            labels.title.into(), !readonly && self.can_force49() && !self.force_warning && !self.force_list, self.force_list, Some(s.body - 1.)) {
+            self.force_backup = false;
+            self.force_warning = true;
         }
     }
     fn connection(&mut self, ui: &mut Ui, r: Rect, s: Scale, tr: &Translate<'_>) {

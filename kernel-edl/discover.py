@@ -8,7 +8,8 @@ import struct
 import zlib
 from pathlib import Path
 
-from prepare_test import SOURCES
+from prepare_test import SOURCES, normalize_receipt
+from build import infer_display_version
 
 
 FAMILIES = {"stock", "ksu", "nonroot", "ksunext"}
@@ -74,6 +75,7 @@ def _candidate(folder: Path, tree: Path) -> dict:
         build=0,
         version="",
         label=label,
+        display_version=infer_display_version(folder),
         path=str(folder),
         target="",
         source="",
@@ -89,6 +91,8 @@ def _candidate(folder: Path, tree: Path) -> dict:
         receipt = json.loads(raw)
         if not isinstance(receipt, dict):
             raise ValueError("Receipt must be a JSON object")
+        record["display_version"] = infer_display_version(folder, receipt)
+        receipt = normalize_receipt(receipt, family)
         for key in ("source", "target"):
             value = receipt.get(key)
             if isinstance(value, str) and DIGEST.fullmatch(value):
@@ -115,11 +119,20 @@ def _candidate(folder: Path, tree: Path) -> dict:
 
 
 def discover(root: Path) -> list[dict]:
-    """Scan a project root or its work/kernel-v3 directory for image pairs."""
+    """Scan all kernel-vN trees under a project, or a selected directory."""
     root = root.resolve()
-    tree = root / "work" / "kernel-v3"
-    if not tree.is_dir():
-        tree = root
+    work = root / "work" if (root / "work").is_dir() else root
+    trees = [p for p in work.glob("kernel-v*") if p.is_dir() and re.fullmatch(r"kernel-v[1-9]\d*(?:\.\d+)*",p.name,re.I)]
+    candidates = {}
+    for tree in sorted(trees) or [root]:
+        _collect(tree, candidates)
+    return sorted(
+        (item[1] for item in candidates.values()),
+        key=lambda record: (bool(record["error"]), -record["build"], record["path"]),
+    )
+
+
+def _collect(tree, candidates):
     anchor = next(
         (p for p in (tree, *tree.parents) if p.name.startswith("kernel-v")), tree
     )
@@ -129,7 +142,6 @@ def discover(root: Path) -> list[dict]:
         anchor = tree.parent.parent.parent
     elif anchor == tree and re.fullmatch(r"v[0-9.]+", tree.name):
         anchor = tree.parent
-    candidates = {}
     for receipt in sorted(tree.rglob("receipt.json")):
         folder = receipt.parent
         if not all((folder / name).is_file() for name in ("boot.img", "vbmeta.img")):
@@ -145,8 +157,3 @@ def discover(root: Path) -> list[dict]:
         )
         if current is None or priority < current[0]:
             candidates[key] = (priority, record)
-
-    return sorted(
-        (item[1] for item in candidates.values()),
-        key=lambda record: (bool(record["error"]), -record["build"], record["path"]),
-    )

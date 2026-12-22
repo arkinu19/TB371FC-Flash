@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "device": "TB371FC",
+  "packages": [
+    {
+      "model": "TB371FC",
+      "kind": "edl_force49",
+      "root": "tb371fc-force49",
+      "file": "TB371FC_R12_078_Force49.zip",
+      "size": 6243043607,
+      "parts": [
+        "f3392d48ff1f9d8299ab23782939f6d65bc86c481334f648ebe07f480bd4412f",
+        "52d0bad1f5207fbed3524bd45e29d161b699749dd9824006cee362d10bee765d",
+        "96837f61fab8f691c3f638a200a2d71d3472144fde59b17396022ea83dc7b7f5",
+        "8bb838533865f48ba56fd5c74cc8749b6f3f0d5c2f9bac2e1747935d75651c25",
+        "a210c958db55013a34000c84504179312199277159262cb4b10f955c14cfb25a",
+        "ae6648cf91382dac4880eb8d1090727c7ff113d32f921e06c2a1bc5c44700aca"
+      ],
+      "title": "R12 078 + #49 · R5–R12 / Unknown · PC QA",
+      "titles": {
+        "ko": "R12 078 + #49 · 비루팅 · 실기 미검증",
+        "en": "R12 078 + #49 · Nonroot · Untested",
+        "ja": "R12 078 + #49 · 非ルート · 実機未検証",
+        "zh-CN": "R12 078 + #49 · 非 Root · 未实测",
+        "zh-TW": "R12 078 + #49 · 非 Root · 未實測",
+        "vi": "R12 078 + #49 · Không root · Chưa thử",
+        "ru": "R12 078 + #49 · Без root · Не проверено"
+      }
+    }
+  ]
+}

@@ -1,4 +1,43 @@
-TB371FC Flash v1.4.2 / Windows x64
+TB371FC Flash v1.5.0 / Windows x64
+
+## v1.5 커널 목록
+
+커널 설치에서 Original 또는 KSU를 선택하세요. 기존 9열 및 13열 KOTA3 서명 목록을 읽고 최신 버전을 먼저 표시합니다.
+공개 릴리스에서 호환되는 커널을 자동으로 조회합니다. 버전 정보가 없으면 빌드 번호로 구분합니다.
+V4는 Original #49, KSU Next #48입니다. R11.3 WQDB 전용은 r113, R11.3 일반과 R12 강제 업데이트 완료 기기는 r93입니다.
+설치 기반은 마지막 EDL 이력을 기준으로 선택하세요. V4 설치 전 vbmeta 계열이 다르거나 확인할 수 없으면 기록을 중단합니다.
+ROM과 커널의 버전은 별개입니다. 커널만 설치할 때 강제 업데이트를 사용하지 마세요.
+
+## R12 078 + 비루팅 #49 강제 업데이트 · 실기 미검증
+
+시스템 손상, 부팅 실패 및 데이터 손실 위험이 있습니다. 먼저 중요한 파일을 다른 곳에 백업하세요.
+R5~R12 및 Unknown 중 지원되는 두 가지 파티션 배치와 정상 부팅한 활성 A 슬롯만 허용합니다.
+기존 KernelSU와 WQDB 구성은 일반 비루팅 #49로 교체됩니다. 진행 중인 OTA 설치와 복원을 마치세요.
+왼쪽 강제 업데이트 → 위험과 백업 확인 → 목록 선택 → 다운로드 및 검증 → EDL 플래싱 시작 순서로 진행합니다.
+패키지는 목록에서 별도로 받습니다. 오프라인에서는 packages 폴더에 해당 ZIP 또는 6개 조각을 넣고 강제 업데이트를 여세요.
+앱과 패키지가 같은 드라이브라면 다운로드 전 52 GiB 이상의 여유를 권장합니다. 압축 해제 후 앱 드라이브에 25 GiB가 필요합니다.
+9008 수동 연결은 모델을 자동으로 확인할 수 없습니다. TB371FC 한 대만 연결하세요.
+원본 파티션은 자동 백업되지 않습니다. 중요한 자료는 PC 등에 직접 백업하세요.
+설치 이미지 준비 후 한 번 더 확인하면 쓰기를 시작합니다. 완료까지 USB 연결과 전원을 유지하세요.
+기록 후 전체 구간을 다시 읽어 검증합니다. 오류 시 초기화하지 말고 Recovery49 작업 파일과 로그를 보존하세요.
+ADB로 시작하면 최대 3분간 부팅을 확인합니다. 수동 연결은 직접 부팅과 개인 파일을 확인하세요.
+R12 기록과 부팅 확인 후에도 이전 ROM이 표시될 때만 이전 OTA 패치 제거를 선택하세요.
+기본 사용자로 잠금을 풀고 OTA 폴더의 대기 ZIP을 옮겨야 합니다. 모든 기존 OTA 패치가 제거됩니다.
+R12가 표시되거나 Unknown만 표시되면 제거 창을 닫으세요. 제거 요청 후 재부팅하면 ROM과 커널을 다시 확인하세요.
+
+PC QA only. Back up personal data first. Boot failure and data loss are possible.
+Force update replaces the system and kernel with standard nonroot #49. Keep USB connected.
+Original partitions are not backed up automatically. Verify boot, personal data and ROM after reboot.
+Remove previous OTA patches only when an older ROM still appears after verified R12 boot.
+
+## v1.4.3 커널 버전과 설치 기반
+
+- 커널 설치에서 Original과 KSU를 구분합니다. 지원하는 서명된 EDL과 공개 커널 OTA를 함께 조회합니다. 설치할 때는 서명 목록에 지정된 파일과 크기, 해시를 확인하고 TB371FC용 XML로 boot_a와 vbmeta_a만 준비합니다.
+- 표시 버전은 패키지의 display_version 양의 정수 또는 GitHub 제목의 Optimized vN에서 읽습니다. 첫 공개판에 버전이 없고 다음 공개판이 V2인 경우에만 첫 버전을 V1으로 표시합니다. 정식 이미지와 일치하는 로컬 테스트 패키지는 같은 표시 버전을 쓸 수 있습니다. 빌드 번호로 버전을 추정하지 않습니다.
+- Kernel Maker는 receipt.json의 display_version을 우선하고, 없으면 가까운 vN.x 또는 kernel-vN 폴더에서 읽습니다. 제작 스크립트는 --display-version N도 지원합니다. 버전과 설치 가능 여부는 별개입니다. 통합 시스템·vendor 시험본을 커널 단독으로 사용하지 마세요.
+- Android USB 디버깅이 승인된 기기는 확인 창에서 vendor 크기를 읽어 기반 후보를 보여줍니다. 같은 크기의 기종별 구성은 구분할 수 없습니다. 실제 설치 이력에 맞게 선택하세요. 9008 모드에서는 자동 감지가 불가능합니다.
+- OTA 저장소의 TB371FC_OneUI<버전>_R<버전>_EDL_Delta_Updater.zip은 단일 ZIP 기준으로 파일명과 내부 폴더명이 일치해야 하며, bases_manifest.json과 해당 XML이 필요합니다. 일반 Android OTA ZIP은 표시하지 않습니다. 보조 저장소는 자동 갱신 시 10분간 캐시합니다. 새로고침 버튼은 다시 조회합니다.
+
 
 USB 진단 로그 · v1.4.1
 

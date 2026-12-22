@@ -101,7 +101,20 @@ def put(package, path, data):
     package.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=3)
 
 
-def build(source, out, family=None, build_no=None, kota=None, index_file=None):
+def infer_display_version(folder, receipt=None):
+    value = receipt.get("display_version") if isinstance(receipt, dict) else None
+    if type(value) is int and 1 <= value <= 9999:
+        return value
+    for part in reversed(Path(folder).resolve().parts):
+        match = re.fullmatch(r"(?:kernel-)?v([1-9]\d{0,3})(?:\.\d+)*(?:[-_][a-z0-9_.-]+)?", part, re.ASCII | re.I)
+        if match:
+            return int(match[1])
+    return None
+
+
+def build(source, out, family=None, build_no=None, kota=None, index_file=None, display_version=None):
+    if display_version is not None:
+        check(type(display_version) is int and 1 <= display_version <= 9999, "Invalid display version")
     official = family is None
     kmi = (index_file or ((source / "kernel_manifest.kmi") if official or source.is_dir() else source)).read_bytes()
     index = targets(kmi, official)
@@ -158,6 +171,13 @@ def build(source, out, family=None, build_no=None, kota=None, index_file=None):
                "parts": [sha(part.read_bytes())], "kind": "kernel_edl", "model": "TB371FC",
                "title": titles["en"], "titles": titles, "variant": family}
         row.update(build=build_no, kota_sha256=digest)
+        version = display_version
+        if version is None:
+            receipt = src.parent / "receipt.json"
+            metadata = json.loads(receipt.read_bytes()) if receipt.is_file() else None
+            version = infer_display_version(src.parent, metadata)
+        if version:
+            row["display_version"] = version
         if official:
             scope = "/".join(bases)
             if len(scope) > 22:
@@ -177,7 +197,10 @@ if __name__ == "__main__":
     cli.add_argument("--build", type=int, help="Signed target build number for a local test")
     cli.add_argument("--kota", type=Path, help="Signed target's .kota file for a local test")
     cli.add_argument("--index",type=Path,help="Signed .kmi override for the official folder")
+    cli.add_argument("--display-version", type=int, help="Display major version, e.g. 4 for V4")
     args = cli.parse_args()
+    if args.display_version is not None and not 1 <= args.display_version <= 9999:
+        cli.error("--display-version must be between 1 and 9999")
     if any(value is not None for value in (args.family, args.build, args.kota)):
         if args.family is None or args.build is None or args.kota is None:
             cli.error("--family, --build and --kota are required together")
@@ -185,4 +208,4 @@ if __name__ == "__main__":
             cli.error("--family must be a safe ASCII name of at most 40 characters")
         if not 0 < args.build < 1 << 32:
             cli.error("--build must be a positive 32-bit integer")
-    build(args.source, args.out, args.family, args.build, args.kota, args.index)
+    build(args.source, args.out, args.family, args.build, args.kota, args.index, args.display_version)

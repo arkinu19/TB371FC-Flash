@@ -3,6 +3,7 @@ use super::*;
 
 pub(crate) fn package_category(p: &Value) -> usize {
     match kind(p) {
+        "edl_force49" => 4,
         "stock_kernel" | "kernel_su" | "kernel_edl" => 2,
         k if k.ends_with("_full") => 0,
         _ => 1,
@@ -16,6 +17,7 @@ pub(crate) fn valid_kind(k: &str) -> bool {
             | "zui_full"
             | "edl_full"
             | "edl_update"
+            | "edl_force49"
             | "edl_delta"
             | "kernel_su"
             | "stock_kernel"
@@ -53,6 +55,9 @@ fn update_name(s: &str) -> bool {
 }
 pub(crate) fn valid_profile(p: &Value) -> bool {
     let k = kind(p);
+    if !force_catalog::allowed(p) {
+        return false;
+    }
     if k == "oneui_full" && p.get("boot_lun").is_none() && legacy_lun().is_empty() {
         return false;
     }
@@ -89,6 +94,7 @@ pub(crate) fn rom_programs(p: &Value) -> String {
         return String::new();
     }
     match k {
+        "edl_force49" => "rawprogram_force49.xml".into(),
         "kernel_su" => "rawprogram_ksu.xml".into(),
         "stock_kernel" => stock_kernel::programs(p),
         "kernel_edl" => String::new(),

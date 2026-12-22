@@ -1,4 +1,11 @@
 use super::*;
+fn base_label(base: &str) -> &str {
+    match base {
+        "r113" => "r113 · WQDB",
+        "r93" => "r93 · R9.3 / R10+ (non-WQDB)",
+        _ => base,
+    }
+}
 fn local(lang: usize, labels: [&'static str; 7]) -> &'static str {
     labels.get(lang).copied().unwrap_or(labels[1])
 }
@@ -14,6 +21,7 @@ fn warning(category: usize, i: &str) -> &'static str {
         return "전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.";
     }
     match i {
+        "edl_force49" => "실기 미검증 · 시스템 손상과 데이터 손실 위험이 있습니다. 백업 후 진행하세요. 비루팅 #49로 변경됩니다.",
         "stock_kernel" => "One UI 커널만 복원합니다. Android에서 USB 디버깅을 승인하세요. 수동 9008은 지원하지 않습니다.",
         "kernel_edl" => "Android에서 USB 디버깅을 승인하거나 이미 9008에 연결된 TB371FC 한 대만 사용하세요. A 슬롯의 boot_a와 vbmeta_a만 교체합니다.",
         _ => "현재 설치된 시스템이 패키지 지원 대상에 해당하는지 확인하세요.",
@@ -75,12 +83,29 @@ struct Entry<'a> {
     index: usize,
     profile: String,
     category: usize,
+    ksu: bool,
     title: String,
     name: &'a str,
     bytes: u64,
     source: &'static str,
     remote: bool,
     cached: bool,
+}
+impl Entry<'_> {
+    fn in_source(&self, filter: usize) -> bool {
+        match filter {
+            1 => self.remote,
+            2 => self.cached,
+            _ => true,
+        }
+    }
+}
+fn kernel_family(present: [bool; 2], current: bool) -> bool {
+    match present {
+        [true, false] => false,
+        [false, true] => true,
+        _ => current,
+    }
 }
 impl App {
     fn reload_tests(&mut self) {
@@ -106,7 +131,9 @@ impl App {
     ) {
         let testing = self.filter == 3;
         let cat = if testing {
-            self.test_items.clone()
+            let mut items=self.test_items.clone();
+            for item in &mut items {crate::presentation::inherit(item,&self.items);}
+            items
         } else {
             self.items.clone()
         };
@@ -127,7 +154,8 @@ impl App {
                 index: i,
                 profile: kind(p).to_owned(),
                 category: package_category(p),
-                title: tr(releases::label(p, lang)),
+                ksu: crate::presentation::is_ksu(p),
+                title: tr(&crate::presentation::title(p, lang)),
                 name,
                 bytes: p["size"].as_u64().unwrap(),
                 source,
@@ -169,15 +197,17 @@ impl App {
         let refresh = if s.small { 102. } else { 120. };
         let category_id = egui::Id::new("firmware-category");
         let stored_category = ui.ctx().data(|data| data.get_temp::<usize>(category_id));
-        let category = stored_category.unwrap_or_else(|| {
+        let category = if self.force_list { 4 } else { stored_category.unwrap_or_else(|| {
             if testing {
                 2
             } else {
-                rows.get(self.pick).map_or(0, |item| item.category)
+                rows.get(self.pick).map_or(0, |item| item.category.min(2))
             }
-        });
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(category_id, category));
+        }).min(2) };
+        if !self.force_list {
+            ui.ctx().data_mut(|data| data.insert_temp(category_id, category));
+        }
+        let heading = if self.force_list { force49::labels(lang).title } else { heading };
         line(
             &mut u,
             area(x, y, wide - refresh - 4., s.row),
@@ -202,7 +232,9 @@ impl App {
                 return;
             }
             self.clear_consent();
+            crate::force_catalog::add_local(&mut self.items, Path::new(&self.dir));
             self.history.push("GitHub", "조회 중");
+            releases::clear_supplements();
             self.feed = Some(releases::refresh());
             self.refresh_due = std::time::Instant::now() + releases::PERIOD;
         }
@@ -222,7 +254,60 @@ impl App {
         let tabs_y = y + s.row + row_gap;
         let tabs = ["시스템 재설치", "업데이트 EDL 플래싱", "커널 설치"];
         let gap = 4.;
-        let labels = tabs.map(tr);
+        let mut labels = tabs.map(tr);
+        // Leave room for the full titles in the main layout. For narrow windows
+        // prefer short, readable labels over clipping long localized tab names.
+        let measured = labels
+            .iter()
+            .map(|label| {
+                u.painter()
+                    .layout_no_wrap(label.clone(), FontId::proportional(11.), TEXT)
+                    .size()
+                    .x
+                    + 14.
+            })
+            .sum::<f32>();
+        if measured + 2. * gap > wide {
+            labels = [
+                local(
+                    lang,
+                    [
+                        "시스템 재설치",
+                        "Reinstall",
+                        "再インストール",
+                        "重装系统",
+                        "重裝系統",
+                        "Cài lại",
+                        "Переустановка",
+                    ],
+                ),
+                local(
+                    lang,
+                    [
+                        "EDL 업데이트",
+                        "EDL updates",
+                        "EDL 更新",
+                        "EDL 更新",
+                        "EDL 更新",
+                        "Cập nhật EDL",
+                        "Обновление EDL",
+                    ],
+                ),
+                local(
+                    lang,
+                    [
+                        "커널 설치",
+                        "Kernels",
+                        "カーネル",
+                        "内核",
+                        "核心",
+                        "Nhân",
+                        "Ядро",
+                    ],
+                ),
+            ]
+            .map(str::to_owned);
+        }
         let mut font_size = s.body;
         let widths = loop {
             let widths = labels.each_ref().map(|label| {
@@ -252,28 +337,79 @@ impl App {
                 Some(font_size),
             ) && category != index
             {
+                self.force_list = false;
                 ui.ctx()
                     .data_mut(|data| data.insert_temp(category_id, index));
                 ui.ctx().request_repaint();
                 self.clear_consent();
                 self.catalog_page = 0;
-                if testing {
-                    self.filter = 0;
-                    self.pick = 0;
-                }
+                // A local-only or GitHub-only filter from another category can hide
+                // every EDL update. Enter each category with its full list.
+                self.filter = 0;
+                self.pick = 0;
                 return;
             }
         }
         let filter = area(x, tabs_y + s.row + row_gap, wide, s.row);
-        let label_w = if s.small { 76. } else { 93. };
-        line(
-            &mut u,
-            area(x, filter.top(), label_w, s.row),
-            src,
-            s.body,
-            SOFT,
-            false,
-        );
+        // Reuse the source row to preserve paging space in the minimum window.
+        let family_id = egui::Id::new(("kernel-family", testing));
+        let mut family = ui
+            .ctx()
+            .data(|data| data.get_temp::<bool>(family_id))
+            .unwrap_or_else(|| {
+                rows.get(self.pick)
+                    .is_some_and(|item| item.category == 2 && item.ksu)
+            });
+        let label_w = if category == 2 {
+            let span = if s.small { 144. } else { 172. };
+            let mut present = [false; 2];
+            for item in rows
+                .iter()
+                .filter(|item| item.category == 2 && item.in_source(self.filter))
+            {
+                present[item.ksu as usize] = true;
+            }
+            let current = kernel_family(present, family);
+            if current != family {
+                self.clear_consent();
+                self.catalog_page = 0;
+            }
+            family = current;
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(family_id, current));
+            for (ksu, title, start, width) in [
+                (false, "Original", 0., span * 0.56 - gap),
+                (true, "KSU", span * 0.56, span * 0.44 - gap),
+            ] {
+                if sized_button(
+                    &mut u,
+                    area(x + start, filter.top(), width, s.row),
+                    title.into(),
+                    !busy && !transfer && present[ksu as usize],
+                    current == ksu,
+                    Some(s.body),
+                ) && current != ksu
+                {
+                    ui.ctx().data_mut(|data| data.insert_temp(family_id, ksu));
+                    self.clear_consent();
+                    self.catalog_page = 0;
+                    ui.ctx().request_repaint();
+                    return;
+                }
+            }
+            span
+        } else {
+            let width = if s.small { 76. } else { 93. };
+            line(
+                &mut u,
+                area(x, filter.top(), width, s.row),
+                src,
+                s.body,
+                SOFT,
+                false,
+            );
+            width
+        };
         let mut sub = box_ui(
             &mut u,
             "filter",
@@ -284,7 +420,19 @@ impl App {
         }
         let labels = [
             format!("{} · GitHub + ZIP", tr("전체")),
-            "GitHub Releases".to_string(),
+            local(
+                lang,
+                [
+                    "GitHub 릴리스",
+                    "GitHub Releases",
+                    "GitHub リリース",
+                    "GitHub 发布",
+                    "GitHub 發行版",
+                    "Bản phát hành GitHub",
+                    "Релизы GitHub",
+                ],
+            )
+            .to_owned(),
             tr("로컬 파일"),
             local(
                 lang,
@@ -323,25 +471,26 @@ impl App {
                 self.reload_tests();
                 return;
             }
-            if testing {
-                self.clear_consent();
-                self.pick = 0;
-                self.catalog_page = 0;
-                return;
-            }
-            self.catalog_page = 0;
             self.clear_consent();
+            self.pick = 0;
+            self.catalog_page = 0;
+            ui.ctx().request_repaint();
+            return;
         }
         let top = filter.bottom() + if s.small { 5. } else { 10. };
-        let visible: Vec<_> = rows
+        let mut visible: Vec<_> = rows
             .iter()
             .filter(|item| item.category == category)
-            .filter(|item| match self.filter {
-                1 => item.remote,
-                2 => item.cached,
-                _ => true,
-            })
+            .filter(|item| category != 2 || item.ksu == family)
+            .filter(|item| item.in_source(self.filter))
             .collect();
+        if category==2 {
+            visible.sort_by_key(|item| {
+                let p = &cat[item.index];
+                std::cmp::Reverse((crate::presentation::version(p).unwrap_or(0),
+                                   kernel_edl::display_build(p).unwrap_or(0)))
+            });
+        }
         let available = inner.bottom() - top;
         let per_page = rows_per_page(available, s.row, visible.len());
         if stored_category.is_none() {
@@ -400,7 +549,18 @@ impl App {
         if visible.is_empty() {
             let mut hint = box_ui(&mut u, "empty", area(x, top, wide, inner.bottom() - top));
             let msg = if testing {
-                "tb371fc-flash-v1.json + ZIP.001"
+                local(
+                    lang,
+                    [
+                        "테스트 커널 목록과 분할 ZIP 파일이 필요합니다.",
+                        "Select a folder containing the test kernel manifest and ZIP parts.",
+                        "テストカーネルの一覧と分割 ZIP があるフォルダーを選択してください。",
+                        "请选择包含测试内核清单和 ZIP 分卷的文件夹。",
+                        "請選擇包含測試核心清單與 ZIP 分卷的資料夾。",
+                        "Chọn thư mục chứa danh sách nhân thử nghiệm và các phần ZIP.",
+                        "Выберите папку со списком тестовых ядер и частями ZIP.",
+                    ],
+                )
             } else if self.filter == 2 {
                 "해당 ZIP을 폴더에 넣거나 GitHub 목록을 새로고침하세요."
             } else if self.feed.is_some() {
@@ -531,7 +691,8 @@ impl App {
         }) else {
             let mut pane = box_ui(ui, "empty-detail", right.shrink(s.pad));
             if testing {
-                pane.heading("TEST · TB371FC");
+                pane.heading(format!("TB371FC · {}", labels[3]));
+                pane.label("tb371fc-flash-v1.json + ZIP.001");
                 pane.label(tr(
                     "목록과 ZIP 조각이 있는 폴더 경로를 붙여넣고 새로고침하세요.",
                 ));
@@ -542,7 +703,24 @@ impl App {
                 {
                     self.reload_tests();
                 }
-                pane.colored_label(WARN, &self.test_error);
+                if !self.test_error.is_empty() {
+                    pane.colored_label(
+                        WARN,
+                        local(
+                            lang,
+                            [
+                                "테스트 커널 목록을 불러오지 못했습니다.",
+                                "Could not load the test kernel list.",
+                                "テストカーネル一覧を読み込めませんでした。",
+                                "无法加载测试内核列表。",
+                                "無法載入測試核心清單。",
+                                "Không thể tải danh sách nhân thử nghiệm.",
+                                "Не удалось загрузить список тестовых ядер.",
+                            ],
+                        ),
+                    )
+                    .on_hover_text(&self.test_error);
+                }
                 return;
             }
             pane.label(tr(if self.feed.is_some() {
@@ -740,11 +918,21 @@ impl App {
             "warning",
             area(x, warning_y, w, status_y - warning_y - 1.),
         );
-        instructions.label(
-            RichText::new(tr(warning(item.category, &item.profile)))
-                .size(s.body - 0.5)
-                .color(WARN),
-        );
+        let message = tr(warning(item.category, &item.profile));
+        let mut warning_size = s.body - 0.5;
+        while warning_size > 10.5
+            && instructions
+                .painter()
+                .layout(message.clone(), FontId::proportional(warning_size), WARN, w)
+                .size()
+                .y
+                > instructions.available_height()
+        {
+            warning_size -= 0.5;
+        }
+        instructions
+            .label(RichText::new(&message).size(warning_size).color(WARN))
+            .on_hover_text(&message);
         if instructions.available_height() > if s.small { 45. } else { 55. } {
             let tip = if job.is_some() {
                 Some(local(
@@ -842,6 +1030,9 @@ impl App {
         ) {
             self.clear_consent();
             self.review = true;
+            if matches!(item.profile.as_str(),"kernel_edl"|"stock_kernel") && !std::env::args().any(|s|matches!(s.as_str(),"--preview"|"--ui-smoke")){
+                self.base_hint=Some(crate::base_hint::Probe::start());
+            }
         }
         if self.review {
             if driver_reason.is_some() {
@@ -886,15 +1077,18 @@ impl App {
                             [only] => { ui.strong(*only); }
                             _ => {
                                 egui::ComboBox::from_id_salt("kernel-installation-base")
-                                    .selected_text(self.kernel_base.clone().unwrap_or_else(|| tr("설치 기반 선택")))
+                                    .selected_text(self.kernel_base.as_deref().map(base_label).map(str::to_owned).unwrap_or_else(|| tr("설치 기반 선택")))
                                     .show_ui(ui, |ui| {
                                         for &base in &bases {
-                                            ui.selectable_value(&mut self.kernel_base, Some(base.to_owned()), base);
+                                            ui.selectable_value(&mut self.kernel_base, Some(base.to_owned()), base_label(base));
                                         }
                                     });
                             }
                         }
                     });
+                    if let Some(probe)=&mut self.base_hint {
+                        ui.label(probe.text(lang));
+                    }
                     base_ready = self.kernel_base.is_some();
                     if previous != self.kernel_base || !base_ready {
                         self.ack = false;
@@ -930,6 +1124,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn select_available_kernel_family_for_current_source() {
+        for current in [false, true] {
+            assert!(!kernel_family([true, false], current));
+            assert!(kernel_family([false, true], current));
+            assert_eq!(kernel_family([true, true], current), current);
+            assert_eq!(kernel_family([false, false], current), current);
+        }
+    }
     #[test]
     fn select_only_unique_or_explicit_base() {
         assert_eq!(selected_base(&[], None), None);

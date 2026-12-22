@@ -23,8 +23,28 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def normalize_receipt(receipt, family, build=None):
+    if not isinstance(receipt, dict):
+        raise ValueError("Invalid receipt")
+    if "source" in receipt or "target" in receipt:
+        return receipt
+    # Only a standalone, verified parent / child build declares a reusable base.
+    # Integrated system/vendor builds cannot be packaged as a kernel alone.
+    profile = receipt.get("profile")
+    match = re.fullmatch(r"([a-z0-9_-]+) parent / R[0-9]+(?:\.[0-9]+)* v[0-9]+ child",profile or "") if isinstance(profile,str) else None
+    if not match or match[1] not in SOURCES or any(k in receipt for k in ("vendor","vendor_base","system")):
+        raise ValueError("Standalone installation base missing or combined firmware")
+    if not family or family != receipt.get("kind") or (build is not None and receipt.get("build") != build):
+        raise ValueError("Kernel family or build mismatch")
+    for key in ("baseline","child","digest","boot.img","vbmeta.img"):
+        value=receipt.get(key)
+        if not isinstance(value,str) or not re.fullmatch(r"[0-9a-f]{64}",value):
+            raise ValueError(f"Invalid receipt field {key}")
+    return dict(receipt,source=SOURCES[match[1]],target=receipt["digest"])
+
+
 def prepare(source, out, base, family, build, version, revision):
-    receipt = json.loads((source / "receipt.json").read_bytes())
+    receipt = normalize_receipt(json.loads((source / "receipt.json").read_bytes()),family,build)
     if receipt.get("source") != SOURCES[base]:
         raise ValueError(f"Receipt source AVB digest does not match {base}")
     target = receipt.get("target")

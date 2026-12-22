@@ -1,13 +1,22 @@
 #![windows_subsystem = "windows"]
+mod base_hint;
 mod diagnostics;
 mod download;
 mod edl;
 mod flash_session;
+mod force49;
+mod force_layout;
+mod force_transfer;
+mod force_catalog;
 mod kernel_edl;
+mod kernel_family;
 mod kernel_signature;
+mod kota_feed;
 mod manual_port;
 mod monitor;
+mod ota_edl;
 mod prepared;
+mod presentation;
 mod sn;
 mod transfer_watch;
 mod usb_location;
@@ -191,9 +200,7 @@ fn obtain(p: &Value, dir: &Path, tx: &Tx, dl: &download::Job) -> Result<PathBuf>
                 } else {
                     part.as_str()
                 };
-                let url = format!(
-                    "https://github.com/arkinu19/TB371FC-OneUI9/releases/download/{tag}/{asset}"
-                );
+                let url = releases::asset_url(tag, asset)?;
                 let part_info = download::Part {
                     before: i as u64 * G,
                     length: n,
@@ -293,7 +300,13 @@ fn prepare(
     let dest = stage.path();
     let root = dest.join(p["root"].as_str().unwrap());
     diagnostics::event("stage=extract_archive");
-    let count = z.len();
+    let count = if p["_kota"] == true {
+        diagnostics::event("stage=prepare_signed_kota");
+        kernel_edl::extract_kota(p, &mut z, &root.join("image"))?;
+        0
+    } else {
+        z.len()
+    };
     if p["_local_test"] == true && count > 3 * program.split(',').count() + 12 {
         return Err("Unexpected test package entries".into());
     }
@@ -401,7 +414,10 @@ const IMAGE_PATH: &str = r"..\image";
 fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx) -> Result<tempfile::TempDir> {
     let work = tempfile::tempdir_in(firmware)?;
     installed_tools(work.path())?;
-    if p["_local_test"] == true || package_category(p) == 0 {
+    if kind(p) == "edl_force49" {
+        force_transfer::validate(&firmware.join("image"))?;
+    }
+    if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0 || kind(p) == "edl_force49" {
         check_loader(p, work.path(), tx)?;
     }
     Ok(work)
@@ -493,6 +509,10 @@ fn flash(
     }
     let manual = !matches!(session, flash_session::Plan::Automatic(..));
     diagnostics::event("stage=connect");
+    let force_id = match &session {
+        flash_session::Plan::Automatic(id, _) if kind(p) == "edl_force49" => Some(id.clone()),
+        _ => None,
+    };
     let (target, mut program) = session.connect(p, tx, recovery)?;
     if manual {
         diagnostics::event("stage=manual_9008_confirmation");
@@ -510,6 +530,28 @@ fn flash(
         tx,
     )?;
     thread::sleep(Duration::from_secs(2));
+    if kind(p) == "edl_force49" {
+        let mut cancelled = false;
+        let result = force_transfer::apply(&img, &target, tx, || {
+            let answer = manual_port::confirm_write(prompts, &target, tx);
+            cancelled = answer.is_err();
+            answer
+        });
+        if !cancelled {
+            result?;
+        }
+        flash_session::before_transfer(&target)?;
+        run(cmd(tools.join("fh_loader.exe")).current_dir(root)
+            .arg(format!("--port={port}"))
+            .args(["--memoryname=ufs","--noprompt","--zlpawarehost=1","--reset"]))?;
+        if cancelled {
+            return Err("강제 업데이트 취소 · 기록하지 않았습니다.".into());
+        }
+        if let Some(id) = force_id {
+            return flash_session::verify_force_boot(&id, prompts, tx);
+        }
+        return Ok("R12 기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
+    }
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
         diagnostics::event("stage=delta_base_check");
@@ -525,6 +567,8 @@ fn flash(
         }
         diagnostics::event("stage=verify_kernel");
         kernel_edl::verify_images(p, &img)?;
+        flash_session::before_transfer(&target)?;
+        kernel_family::check(p, &program, &tools, &port, tx)?;
     }
     if temporary.is_none() && !prepared::valid(p, &firmware) {
         return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
@@ -708,6 +752,9 @@ impl History {
     }
 }
 struct App {
+    force_warning: bool,
+    force_backup: bool,
+    force_list: bool,
     port_prompts: Option<Receiver<manual_port::Prompt>>,
     port_prompt: Option<manual_port::Prompt>,
     download: download::Job,
@@ -740,6 +787,7 @@ struct App {
     tab: usize,
     dir: String,
     kernel_base: Option<String>,
+    base_hint: Option<base_hint::Probe>,
     confirm: String,
     ack: bool,
     status: String,
@@ -767,7 +815,12 @@ impl App {
             .get(self.pick) else {
                 return;
             };
-            Some(p.clone())
+            if (kind(p) == "edl_force49") != self.force_list || self.force_warning {
+                return;
+            }
+            let mut selection = p.clone();
+            presentation::inherit(&mut selection, &self.items);
+            Some(selection)
         } else {
             None
         };
@@ -794,8 +847,10 @@ impl App {
         ][n];
         self.history.push(
             op,
-            item.as_ref()
-                .map_or("처리 중…", |p| releases::label(p, self.language)),
+            &item.as_ref().map_or_else(
+                || "처리 중…".into(),
+                |p| presentation::title(p, self.language),
+            ),
         );
         self.progress = 0.;
         self.status = "처리 중…".into();
@@ -947,12 +1002,25 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(250));
             if self.worker.is_none() {
                 match rx.try_recv() {
-                    Ok(Some(feed)) if feed.partial && !self.items.is_empty() => {
+                    Ok(Some(feed)) if feed.partial && self.remote.is_some() && !self.items.is_empty() => {
+                        // Keep the last complete list while admitting newly verified packages.
+                        for row in feed.items.iter().filter(|p| matches!(kind(p), "edl_force49" | "kernel_edl")) {
+                            let file = row["file"].as_str().unwrap();
+                            if let Some(tag) = feed.tags.get(file) {
+                                if let Some(existing) = self.items.iter().find(|p| p["file"] == file) {
+                                    if existing != row { continue; }
+                                } else {
+                                    self.items.push(row.clone());
+                                }
+                                self.remote.as_mut().unwrap().insert(file.to_owned(), tag.clone());
+                            }
+                        }
                         self.history
                             .push("GitHub", "일부 목록 조회 실패 · 기존 목록 유지");
                         self.feed = None;
                     }
-                    Ok(Some(feed)) => {
+                    Ok(Some(mut feed)) => {
+                        force_catalog::add_local(&mut feed.items, Path::new(&self.dir));
                         if feed.partial {
                             self.history
                                 .push("GitHub", "일부 목록 조회 실패 · 새로고침하세요");
@@ -976,7 +1044,7 @@ impl eframe::App for App {
                             }
                             self.history.push(
                                 "GitHub",
-                                &format!("{}개 · {}", feed.items.len(), feed.tags.len()),
+                                &format!("{} · {}", feed.items.len(), feed.tags.len()),
                             );
                             self.items = feed.items;
                             self.remote = Some(feed.tags);
@@ -1044,7 +1112,7 @@ impl eframe::App for App {
         }
         if self
             .port_prompt
-            .as_ref()
+            .as_mut()
             .is_some_and(|p| p.display(ctx, &tr))
         {
             self.port_prompt = None;
@@ -1233,7 +1301,7 @@ fn main() -> Result<()> {
                 diagnostics::event("stage=verify_kernel");
                 kernel_edl::verify_images(p, &image)?;
             }
-            if package_category(p) == 0 {
+            if package_category(p) == 0 || kind(p) == "edl_force49" {
                 loader_workspace(p, &root, &tx)?;
             }
             checked.push(serde_json::json!({"file":p["file"],"category":package_category(p),"programs":kernel_edl::programs(p)}));
@@ -1252,6 +1320,7 @@ fn main() -> Result<()> {
         fs::write(
             Path::new(&arg[17..]),
             serde_json::to_vec_pretty(&serde_json::json!({
+                "titles":snapshot.items.iter().map(|p|presentation::title(p,0)).collect::<Vec<_>>(),
                 "items":snapshot.items, "tags":snapshot.tags
             }))?,
         )?;
@@ -1442,11 +1511,15 @@ fn main() -> Result<()> {
             };
             Ok(Box::new(App {
                 fonts,
+                force_warning: preview && std::env::args().any(|s| s == "--preview-force-warning"),
+                force_backup: false,
+                force_list: preview && std::env::args().any(|s| s == "--preview-category=4"),
                 port_prompts: None,
                 port_prompt: (preview && std::env::args().any(|s| s == "--preview-port"))
                     .then(manual_port::preview),
                 download: if preview && std::env::args().any(|s| s == "--preview-transfer") {
-                    download::Job::preview()
+                    download::Job::preview(preview_items.get(preview_pick)
+                        .filter(|p| kind(p) == "edl_force49").and_then(|p| p["size"].as_u64()))
                 } else {
                     Default::default()
                 },
@@ -1507,6 +1580,7 @@ fn main() -> Result<()> {
                 },
                 dir: packages.display().to_string(),
                 kernel_base: None,
+                base_hint: None,
                 confirm: String::new(),
                 ack: false,
                 status: "작업 대기 중".into(),

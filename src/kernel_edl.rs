@@ -17,7 +17,28 @@ fn program_name(base: &str) -> String {
     format!("rawprogram_kernel_{base}.xml")
 }
 
-pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
+// Historical family bindings match KernelBundle.legacy.
+fn legacy(base: &str) -> Option<&'static str> {
+    match base {
+        "r5" => Some("a1447bae6ef0c4d32f5c9188183c8aab346d2c358d5d425e231a6fcd22c5f9be"),
+        "r43" | "r7" => Some("a82e39dcd7f865e8ba1aba762cc794cdf46c0f10b3ed17b935941654523af219"),
+        "r10" | "r93" => Some("9dea1abbf5b243fefe5bacc2dbb2f6f27037a6c5156cccd4eeda0e06b368538e"),
+        _ => None,
+    }
+}
+fn positive(s: &str, max: u32) -> bool {
+    !s.starts_with('0')
+        && s.bytes().all(|c| c.is_ascii_digit())
+        && s.parse::<u32>().is_ok_and(|n| n <= max)
+}
+fn installable(r: &[&str]) -> bool {
+    // Manual 9008 cannot prove a minimum ROM or confirm a test kernel.
+    matches!(r.len(), 9 | 12 | 13)
+        && r[7] != "-"
+        && (r.len() == 9 || (matches!(r[9], "recommended" | "normal") && r[10] == "0"))
+}
+fn validate_index(index: &str) -> Result<()> {
+    use std::collections::HashMap;
     if !kernel_signature::verify(index) {
         return Err("Invalid kernel signature".into());
     }
@@ -25,34 +46,88 @@ pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
     let revision = lines
         .next()
         .and_then(|h| h.strip_prefix("KOTA3|TB371FC|spinel|"))
-        .ok_or("Invalid kernel index")?
-        .parse::<u32>()?;
-    if revision < 2 || lines.next_back().is_none() {
+        .ok_or("Invalid kernel index")?;
+    if !positive(revision, 999999999) || revision == "1" || lines.next_back().is_none() {
         return Err("Unsupported kernel index".into());
     }
+    let mut width = None;
+    let mut families = HashMap::new();
+    let mut policies = HashMap::new();
     let mut sources = HashSet::new();
     let mut targets = HashSet::new();
+    let mut archives = HashMap::new();
+    let mut legacy_files = HashMap::new();
     for line in lines {
-        let r: [&str; 9] = line
-            .split('|')
-            .collect::<Vec<_>>()
-            .try_into()
-            .map_err(|_| "Invalid kernel entry")?;
-        if !base_token(r[0])
-            || !sources.insert(r[4])
-            || r[2].parse::<u32>()? == 0
+        let r: Vec<_> = line.split('|').collect();
+        if !matches!(r.len(), 9 | 12 | 13) || *width.get_or_insert(r.len()) != r.len() {
+            return Err("Kernel catalog column mismatch".into());
+        }
+        let pinned = legacy(r[0]);
+        let family = r
+            .get(12)
+            .copied()
+            .or(pinned)
+            .ok_or("Missing kernel family")?;
+        let policy = if r.len() == 9 {
+            ("normal", "0", "auto")
+        } else {
+            (r[9], r[10], r[11])
+        };
+        if !r[0]
+            .strip_prefix('r')
+            .is_some_and(|v| positive(v, 99999999))
+            || !matches!(r[1], "nonroot" | "ksunext" | "ksu" | "stock")
+            || !positive(r[2], 999999)
+            || !(20..=120).contains(&r[3].len())
+            || !r[3].starts_with(&format!("#{} SMP PREEMPT ", r[2]))
+            || !r[3]
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"# +:.-".contains(&c))
             || !r[4..=6].iter().all(|s| releases::sha_text(s))
-            || if r[7] == "-" {
-                r[8] != "0"
-            } else {
-                !releases::sha_text(r[7])
-                    || r[8].parse::<u64>()? == 0
-                    || !targets.insert((r[0], r[1]))
-            }
+            || !sources.insert(r[4])
+            || !releases::sha_text(family)
+            || family.bytes().all(|c| c == b'0')
+            || pinned.is_some_and(|p| p != family)
+            || families
+                .insert(r[0], family)
+                .is_some_and(|prev| prev != family)
+            || !matches!(policy.0, "recommended" | "normal" | "test" | "revoked")
+            || (policy.1 != "0" && !positive(policy.1, 999999999))
+            || !matches!(policy.2, "auto" | "yes" | "no")
+            || policies
+                .insert((r[5], r[6]), (family, policy))
+                .is_some_and(|old| old != (family, policy))
         {
-            return Err("Invalid kernel route".into());
+            return Err("Invalid kernel policy or image identity".into());
+        }
+        if r[7] == "-" {
+            if r[8] != "0" {
+                return Err("Invalid kernel source".into());
+            }
+            continue;
+        }
+        let build = if r.len() == 13 { r[2] } else { "" };
+        let id = (r[1], r[2], r[8]);
+        if !releases::sha_text(r[7])
+            || !positive(r[8], 450000000)
+            || !targets.insert((r[0], r[1], build))
+            || archives.insert(r[7], id).is_some_and(|old| old != id)
+            || (r.len() != 13
+                && legacy_files
+                    .insert((r[0] == "r10", r[1]), (r[7], id))
+                    .is_some_and(|old| old != (r[7], id)))
+        {
+            return Err("Invalid kernel archive binding".into());
         }
     }
+    if targets.is_empty() {
+        return Err("No signed kernel archives".into());
+    }
+    Ok(())
+}
+
+pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
+    validate_index(index)?;
     for item in items.iter_mut().filter(|p| kind(p) == "kernel_edl") {
         item["kernel_index"] = index.into();
         if available(item).next().is_none() {
@@ -73,14 +148,30 @@ pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
     Ok(())
 }
 
-fn rows(p: &Value) -> impl Iterator<Item = [&str; 9]> {
-    index_rows(p["kernel_index"].as_str().unwrap_or(""))
+// The UI uses attached rows. Before I/O, verify_images authenticates again.
+pub(super) fn index_rows(index: &str) -> impl Iterator<Item = [&str; 9]> {
+    let valid = validate_index(index).is_ok();
+    allowed_rows(index).filter(move |_| valid)
 }
-fn index_rows(index: &str) -> impl Iterator<Item = [&str; 9]> {
-    index
-        .lines()
-        .skip(1)
-        .filter_map(|line| line.split('|').collect::<Vec<_>>().try_into().ok())
+fn allowed_rows(index: &str) -> impl Iterator<Item = [&str; 9]> {
+    index.lines().skip(1).filter_map(|line| {
+        let row: Vec<_> = line.split('|').collect();
+        if !installable(&row) {
+            return None;
+        }
+        row[..9].try_into().ok()
+    })
+}
+fn rows(p: &Value) -> impl Iterator<Item = [&str; 9]> {
+    let index = p["kernel_index"].as_str().unwrap_or("");
+    let pinned = p.get("build").is_some() && p.get("kota_sha256").is_some();
+    // Historic unpinned ZIPs cannot distinguish multiple builds in a family catalog.
+    let scoped = pinned
+        || !index
+            .lines()
+            .nth(1)
+            .is_some_and(|l| l.split('|').count() == 13);
+    allowed_rows(index).filter(move |_| scoped)
 }
 
 fn matches_target(p: &Value, r: &[&str; 9]) -> bool {
@@ -97,6 +188,29 @@ fn matches_target(p: &Value, r: &[&str; 9]) -> bool {
             .is_some_and(|build| r[2].parse::<u64>() == Ok(build))
 }
 
+pub fn same_payload(p: &Value, other: &Value) -> bool {
+    if p["variant"] != other["variant"] || display_build(p) != display_build(other) {
+        return false;
+    }
+    let mut targets = rows(p).filter(|r| matches_target(p, r)).peekable();
+    targets.peek().is_some()
+        && targets.all(|r| {
+            rows(other).any(|o| matches_target(other, &o) && o[0] == r[0] && o[5..=6] == r[5..=6])
+        })
+}
+
+pub fn display_build(p: &Value) -> Option<u64> {
+    if let Some(n) = p["build"].as_u64() {
+        return Some(n);
+    }
+    let mut targets = rows(p).filter(|r| matches_target(p, r));
+    let build = targets.next()?[2];
+    targets
+        .all(|r| r[2] == build)
+        .then(|| build.parse().ok())
+        .flatten()
+}
+
 pub fn available(p: &Value) -> impl Iterator<Item = &str> {
     rows(p).filter(move |r| matches_target(p, r)).map(|r| r[0])
 }
@@ -108,9 +222,84 @@ pub fn programs(p: &Value) -> String {
     available(p).map(program_name).collect::<Vec<_>>().join(",")
 }
 
+// The caller has verified the complete .kota file against parts[0]. Bind that
+// digest and length to the signed catalog before using any archive entry.
+pub fn extract_kota(p: &Value, z: &mut zip::ZipArchive<File>, image: &Path) -> Result<()> {
+    use std::{collections::BTreeMap, io::Write};
+    let index = p["kernel_index"].as_str().ok_or("Missing KOTA catalog")?;
+    attach_index(&mut [], index)?;
+    let digest = p["kota_sha256"].as_str().ok_or("Missing KOTA digest")?;
+    let size = p["size"].as_u64().ok_or("Missing KOTA size")?;
+    if kind(p) != "kernel_edl"
+        || !releases::sha_text(digest)
+        || !p["parts"]
+            .as_array()
+            .is_some_and(|a| a.len() == 1 && a[0] == digest)
+    {
+        return Err("Invalid KOTA archive metadata".into());
+    }
+    let mut assets = BTreeMap::new();
+    let mut programs = Vec::new();
+    let template = include_str!("kernel_program.xml").replace("\r\n", "\n");
+    for row in rows(p).filter(|r| matches_target(p, r)) {
+        if row[8].parse::<u64>()? != size {
+            return Err("KOTA signed size mismatch".into());
+        }
+        let mut xml = template.clone();
+        for (label, bytes, sha) in [
+            ("boot_a", 100663296_u64, row[5]),
+            ("vbmeta_a", 65536, row[6]),
+        ] {
+            let (name, expected) = assets
+                .entry(sha)
+                .or_insert_with(|| (format!("{label}_{}.img", row[0]), bytes));
+            if *expected != bytes {
+                return Err("Conflicting KOTA image sizes".into());
+            }
+            xml = xml.replace(&format!("{{{label}}}"), name);
+        }
+        programs.push((program_name(row[0]), xml));
+    }
+    if programs.is_empty() || assets.len() != z.len() {
+        return Err("Unexpected KOTA image set".into());
+    }
+    fs::create_dir_all(image)?;
+    for i in 0..z.len() {
+        let mut src = z.by_index(i)?;
+        let key = src
+            .name()
+            .strip_prefix("assets/")
+            .and_then(|s| s.strip_suffix(".img"))
+            .ok_or("Invalid KOTA path")?;
+        let (sha, (name, bytes)) = assets
+            .remove_entry(key)
+            .ok_or("Unexpected or duplicate KOTA asset")?;
+        if src.size() != bytes || src.is_symlink() || src.name_raw() != src.name().as_bytes() {
+            return Err("Invalid KOTA image entry".into());
+        }
+        let path = image.join(name);
+        let mut dest = File::create_new(&path)?;
+        if io::copy(&mut (&mut src).take(bytes + 1), &mut dest)? != bytes {
+            return Err("Invalid KOTA image length".into());
+        }
+        drop(dest);
+        if hash(&mut File::open(path)?, bytes)? != sha {
+            return Err("KOTA image hash mismatch".into());
+        }
+    }
+    for (name, xml) in programs {
+        File::create_new(image.join(name))?.write_all(xml.as_bytes())?;
+    }
+    Ok(())
+}
+
 // Compare to the fixed TB371FC write layout while allowing the archive to reuse
 // a verified image across installation bases.
 pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
+    validate_index(p["kernel_index"].as_str().ok_or("Missing KOTA catalog")?)?;
+    if available(p).next().is_none() {
+        return Err("No eligible signed kernel target".into());
+    }
     let mut checked = HashSet::new();
     let template = include_str!("kernel_program.xml").replace("\r\n", "\n");
     for target in rows(p).filter(|r| matches_target(p, r)) {
@@ -211,6 +400,31 @@ mod tests {
                 program_name(base)
             );
         }
+    }
+
+    #[test]
+    fn kota_rejects_wrong_digest_size_and_missing_assets() {
+        let mut p = packages().remove(0);
+        let row = rows(&p).find(|r| matches_target(&p, r)).unwrap();
+        let build = row[2].parse::<u64>().unwrap();
+        let size = row[8].parse::<u64>().unwrap();
+        let digest = row[7].to_owned();
+        p["build"] = build.into();
+        p["size"] = size.into();
+        p["kota_sha256"] = digest.clone().into();
+        let tmp = tempfile::tempdir().unwrap();
+        let writer = zip::ZipWriter::new(File::create(tmp.path().join("test.kota")).unwrap());
+        writer.finish().unwrap();
+        let mut archive =
+            zip::ZipArchive::new(File::open(tmp.path().join("test.kota")).unwrap()).unwrap();
+        let image = tmp.path().join("image");
+        assert!(extract_kota(&p, &mut archive, &image).is_err());
+        p["parts"] = serde_json::json!([digest]);
+        p["size"] = (size + 1).into();
+        assert!(extract_kota(&p, &mut archive, &image).is_err());
+        p["size"] = size.into();
+        assert!(extract_kota(&p, &mut archive, &image).is_err());
+        assert!(!image.exists());
     }
 
     #[test]
@@ -439,6 +653,81 @@ mod tests {
             }
             fs::write(root.join("image/rawprogram_kernel_r5.xml"), b"<data/>").unwrap();
             assert!(verify_images(&p, &root.join("image")).is_err());
+        }
+    }
+}
+
+#[cfg(test)]
+mod family_tests {
+    use super::*;
+    #[test]
+    fn signed_legacy_routes_and_policy_filters() {
+        let signed = include_str!("../profiles/kernel-ota-4.kmi");
+        assert_eq!(index_rows(signed).count(), 20);
+        assert_eq!(
+            index_rows(&signed.replacen("spinel", "spineL", 1)).count(),
+            0
+        );
+        let mut row = vec![
+            "r93", "nonroot", "49", "version", "d", "b", "v", "archive", "100", "normal", "0",
+            "auto", "family",
+        ];
+        assert!(installable(&row));
+        for state in ["revoked", "test", "unrecognized"] {
+            row[9] = state;
+            assert!(!installable(&row));
+        }
+        row[9] = "recommended";
+        assert!(installable(&row));
+        row[10] = "32";
+        assert!(!installable(&row));
+        row[10] = "0";
+        row[7] = "-";
+        assert!(!installable(&row));
+    }
+
+    #[test]
+    #[ignore = "offline release archives and KMI fixtures from the R12 workspace"]
+    fn offline_v4_48_49() {
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let archives = work.join("kernel-v4/release-v4-48-49/published");
+        for folder in [archives.clone(), work.join("r12-edl078/catalog")] {
+            let kmi = if folder == archives {
+                "kernel_manifest_r10_v2.kmi"
+            } else {
+                "kernel_families_r10_v1.kmi"
+            };
+            let index = fs::read_to_string(folder.join(kmi)).unwrap();
+            validate_index(&index).unwrap();
+            assert_eq!(index_rows(&index).count(), 30);
+            assert_eq!(
+                index_rows(&index.replacen("|normal|", "|revoked|", 1)).count(),
+                0
+            );
+            for (variant, build) in [("ksunext", 48_u64), ("nonroot", 49)] {
+                let path = archives.join(format!("TB371FC-{variant}.kota"));
+                let size = path.metadata().unwrap().len();
+                let sha = hash(&mut File::open(&path).unwrap(), size).unwrap();
+                let mut p = serde_json::json!({"kind":"kernel_edl","_kota":true,"variant":variant,"build":build,"size":size,"parts":[sha],"kota_sha256":sha});
+                attach_index(std::slice::from_mut(&mut p), &index).unwrap();
+                assert_eq!(available(&p).count(), 5);
+                assert!(select_program(&p, None).is_err());
+                assert!(select_program(&p, Some("r10")).is_err());
+                let mut wrong = p.clone();
+                wrong["build"] = if build == 48 { 26.into() } else { 27.into() };
+                assert!(available(&wrong).next().is_none());
+                let tmp = tempfile::tempdir().unwrap();
+                let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+                extract_kota(&p, &mut zip, tmp.path()).unwrap();
+                verify_images(&p, tmp.path()).unwrap();
+                for base in ["r5", "r43", "r7", "r93", "r113"] {
+                    let xml = select_program(&p, Some(base)).unwrap();
+                    assert_eq!(xml, program_name(base));
+                    assert!(tmp.path().join(xml).is_file());
+                }
+                fs::write(tmp.path().join(program_name("r93")), b"<data/>").unwrap();
+                assert!(verify_images(&p, tmp.path()).is_err());
+            }
         }
     }
 }
