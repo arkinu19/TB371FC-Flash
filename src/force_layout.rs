@@ -3,18 +3,20 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 type Check = Result<(), String>;
+// First sector, length and slot flags of each named partition.
+type Parts = HashMap<String, (u64, u64, u8)>;
 
 // Offsets are fixed or bounded by the validated GPT count. GPT uses 4096-byte
 // sectors; LP linear extents use 512-byte sectors.
-fn u32_at(b: &[u8], p: usize) -> u32 {
+pub(super) fn u32_at(b: &[u8], p: usize) -> u32 {
     u32::from_le_bytes(b[p..p + 4].try_into().unwrap())
 }
 
-fn u64_at(b: &[u8], p: usize) -> u64 {
+pub(super) fn u64_at(b: &[u8], p: usize) -> u64 {
     u64::from_le_bytes(b[p..p + 8].try_into().unwrap())
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0u32;
     for &byte in data {
         crc ^= u32::from(byte);
@@ -34,7 +36,7 @@ const TARGETS: [(&str, u8, u64, u64); 6] = [
     ("dtbo_a", 4, 155466, 6144),
 ];
 
-fn gpt(data: &[u8], lun: u8) -> Check {
+fn table(data: &[u8], lun: u8) -> Result<Parts, String> {
     if data.len() != 6 * 4096 {
         return Err("GPT read length".into());
     }
@@ -102,13 +104,29 @@ fn gpt(data: &[u8], lun: u8) -> Check {
             return Err(format!("Unexpected GPT layout: LUN {lun} {name}"));
         }
     }
+    Ok(parts)
+}
+
+fn gpt(data: &[u8], lun: u8) -> Check {
+    let parts = table(data, lun)?;
+    // slot_mark adds a missing success flag after the write. An exhausted slot
+    // is still refused because Android could not have started from it.
     if lun == 4
-        && (!matches!(parts.get("boot_a"), Some((_, _, f)) if f & 0xc4 == 0x44)
+        && (!matches!(parts.get("boot_a"), Some((_, _, f)) if f & 0x84 == 4)
             || !matches!(parts.get("boot_b"), Some((_, _, f)) if f & 4 == 0))
     {
-        return Err("Require successful active boot_a and inactive boot_b".into());
+        return Err("Require bootable active boot_a and inactive boot_b".into());
     }
     Ok(())
+}
+
+/// Slot flags of boot_a and boot_b on a fully validated TB371FC LUN 4 table.
+pub(super) fn boot_flags(data: &[u8]) -> Result<(u8, u8), String> {
+    let parts = table(data, 4)?;
+    match (parts.get("boot_a"), parts.get("boot_b")) {
+        (Some(a), Some(b)) => Ok((a.2, b.2)),
+        _ => Err("Missing boot slots".into()),
+    }
 }
 
 fn digest(blob: &[u8], pos: usize) -> [u8; 32] {
@@ -312,8 +330,8 @@ mod tests {
             assert!(gpt(&bad, 0).unwrap_err().contains("CRC"));
         }
         for (label, flag) in [
-            ("boot_a", 4),
             ("boot_a", 0x40),
+            ("boot_a", 0x84),
             ("boot_a", 0xc4),
             ("boot_b", 4),
         ] {

@@ -29,6 +29,7 @@ Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký 
 | Kết nối 9008 | Không giới hạn thời gian. Xác nhận lại cổng nếu kết nối sau 90 giây. |
 | Truyền trình nạp Sahara | Có thể dừng kiểm tra PC, chờ kết nối, truyền trình nạp hoặc đọc trước khi ghi tại bảng nhật ký. Thiết bị có thể vẫn ở chế độ EDL. |
 | Ghi phân vùng | Cảnh báo nếu tiến độ không tăng trong 60 giây, sau đó thông báo mỗi 30 giây. Ứng dụng không tự buộc dừng quá trình ghi. |
+| Hoàn tất | Ghi và xác minh dấu khởi động thành công cho khe A trước khi khởi động lại, để bootloader không vô hiệu hóa khe sau bảy lần khởi động. Bỏ qua và thông báo nếu khe B đang hoạt động hoặc bảng phân vùng khác dự kiến. |
 
 Ứng dụng không thể phát hiện việc thay một thiết bị bằng thiết bị khác trên cùng một cổng. Khôi phục kernel gốc theo cách cũ yêu cầu ADB đã được cấp quyền. Trước khi khóa lại bộ nạp khởi động, hãy kiểm tra xem firmware đã cài đặt có thể khởi động khi bộ nạp bị khóa hay không.
 

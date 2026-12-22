@@ -29,6 +29,7 @@ Choose a compatible [signed kernel package](../kernel-edl/README.md). The instal
 | 9008 connection | No automatic timeout. Confirm the port again if connected after 90 seconds. |
 | Sahara loader transfer | You can stop the PC check, connection wait, loader transfer or pre-write read in the log panel. EDL mode may remain active. |
 | Partition writing | Warns after 60 seconds without progress, then every 30 seconds. The app does not force the write to stop. |
+| Finish | Marks slot A as booted successfully before the restart and verifies it, so the bootloader does not disable the slot after seven starts. Skipped with a notice if slot B is active or the partition table is not the expected one. |
 
 If another 9008 device appears first during the switch, the app may select it. Keep only the target tablet connected throughout. Legacy stock kernel recovery requires authorized ADB. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.
 

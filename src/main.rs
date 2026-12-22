@@ -24,6 +24,7 @@ mod usb_location;
 use edl::ports;
 mod linear;
 mod releases;
+mod slot_mark;
 mod stock_kernel;
 mod stock_tab;
 use eframe::egui::{self, Color32, RichText};
@@ -403,9 +404,7 @@ fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String
     if set_boot_lun_one(p) {
         args.push("--setactivepartition=1".into());
     }
-    if kind(p) != "edl_delta" {
-        args.push("--reset".into());
-    }
+    // slot_mark::complete restarts the tablet after the slot flags are checked.
     args
 }
 
@@ -533,16 +532,12 @@ fn flash(
             cancelled = answer.is_err();
             answer
         });
-        if !cancelled {
-            result?;
-        }
-        flash_session::before_transfer(&target)?;
-        run(cmd(tools.join("fh_loader.exe")).current_dir(root)
-            .arg(format!("--port={port}"))
-            .args(["--memoryname=ufs","--noprompt","--zlpawarehost=1","--reset"]))?;
         if cancelled {
+            slot_mark::reset(&tools, &target, root)?;
             return Err("강제 업데이트 취소 · 기록하지 않았습니다.".into());
         }
+        result?;
+        slot_mark::complete(&tools, &target, root, dir, tx)?;
         if let Some(id) = force_id {
             return flash_session::verify_force_boot(&id, prompts, tx);
         }
@@ -588,17 +583,8 @@ fn flash(
         flash_session::before_transfer(&target)?;
         diagnostics::event("stage=verify_written_delta");
         delta::verify_after(&img, &delta::read(&tools, &port, tx, true, None)?)?;
-        flash_session::before_transfer(&target)?;
-        run(cmd(tools.join("fh_loader.exe"))
-            .current_dir(root)
-            .arg(format!("--port={port}"))
-            .args([
-                "--memoryname=ufs",
-                "--noprompt",
-                "--zlpawarehost=1",
-                "--reset",
-            ]))?;
     }
+    slot_mark::complete(&tools, &target, root, dir, tx)?;
     Ok(format!(
         "EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그 {}",
         log.display()
@@ -1640,7 +1626,6 @@ mod tests {
                     "--showpercentagecomplete",
                     "--zlpawarehost=1",
                     "--setactivepartition=1",
-                    "--reset",
                 ]
             );
         }
@@ -1685,8 +1670,8 @@ mod tests {
             let mut other = r10.clone();
             other["kind"] = serde_json::json!(k);
             let args = firehose_args(&other, "test", Path::new("image"), &rom_programs(&other));
-            assert_eq!(args.len(), 8, "{k}");
-            assert_eq!(args.last().unwrap(), "--reset", "{k}");
+            assert_eq!(args.len(), 7, "{k}");
+            assert_eq!(args.last().unwrap(), "--zlpawarehost=1", "{k}");
         }
         assert_eq!(
             firehose_args(
@@ -1696,7 +1681,7 @@ mod tests {
                 &rom_programs(&generic)
             )
             .len(),
-            8
+            7
         );
     }
 

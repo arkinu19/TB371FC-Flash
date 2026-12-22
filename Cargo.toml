@@ -1,6 +1,6 @@
 [package]
 name = "TB371FC-Flash"
-version = "1.5.1"
+version = "1.6.0"
 edition = "2021"
 description = "Windows firmware flasher for the Lenovo TB371FC"
 repository = "https://github.com/arkinu19/TB371FC-Flash"
