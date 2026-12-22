@@ -26,8 +26,8 @@ Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký 
 | --- | --- |
 | ADB, Fastboot, 9008 | Kiểm tra trạng thái khoảng mỗi giây. Tạm dừng kiểm tra tự động trong khi thay đổi trạng thái khóa. |
 | Chuyển từ ADB sang EDL | Cho phép vị trí USB thay đổi khi chuyển chế độ. Chỉ chấp nhận một thiết bị 9008 và kiểm tra lại trước khi truyền. |
-| Kết nối 9008 | Chờ tối đa 90 giây. Kiểm tra lại nếu Windows gặp lỗi nhận dạng thiết bị tạm thời. |
-| Truyền trình nạp Sahara | Nếu quá 60 giây, dừng trước khi ghi vào phân vùng. |
+| Kết nối 9008 | Không giới hạn thời gian. Xác nhận lại cổng nếu kết nối sau 90 giây. |
+| Truyền trình nạp Sahara | Có thể dừng kiểm tra PC, chờ kết nối, truyền trình nạp hoặc đọc trước khi ghi tại bảng nhật ký. Thiết bị có thể vẫn ở chế độ EDL. |
 | Ghi phân vùng | Cảnh báo nếu tiến độ không tăng trong 60 giây, sau đó thông báo mỗi 30 giây. Ứng dụng không tự buộc dừng quá trình ghi. |
 
 Ứng dụng không thể phát hiện việc thay một thiết bị bằng thiết bị khác trên cùng một cổng. Khôi phục kernel gốc theo cách cũ yêu cầu ADB đã được cấp quyền. Trước khi khóa lại bộ nạp khởi động, hãy kiểm tra xem firmware đã cài đặt có thể khởi động khi bộ nạp bị khóa hay không.

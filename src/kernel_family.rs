@@ -112,7 +112,7 @@ fn confirm(live: &[u8], expected: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx) -> Result<()> {
+pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx, ctl: Option<&prewrite::Control>) -> Result<()> {
     let Some(expected) = target(p, program)? else {
         return Ok(());
     };
@@ -137,21 +137,7 @@ pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx)
         .stdout(out.try_clone()?)
         .stderr(out)
         .spawn()?;
-    let start = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(Some(_)) => return Err("EDL vbmeta_a read failed".into()),
-            Ok(None) if start.elapsed() < Duration::from_secs(45) => {
-                thread::sleep(Duration::from_millis(100))
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("EDL vbmeta_a read stopped or timed out".into());
-            }
-        }
-    }
+    prewrite::wait_for_read(&mut child, ctl)?;
     let bytes = fs::read(log)?;
     let report = String::from_utf8_lossy(&bytes);
     if !report.contains("All Finished Successfully") || report.contains("{ERROR:") {

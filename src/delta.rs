@@ -110,7 +110,7 @@ pub fn select(dir: &Path, digest: &str) -> Result<String> {
         .ok_or("현재 시스템과 일치하는 업데이트 경로가 없습니다. 기록하지 않았습니다.")?
         .to_owned())
 }
-pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool) -> Result<String> {
+pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool, ctl: Option<&prewrite::Control>) -> Result<String> {
     let d = tempfile::tempdir()?;
     note(
         tx,
@@ -138,21 +138,7 @@ pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool) -> Result<String> {
         .stdout(out.try_clone()?)
         .stderr(out)
         .spawn()?;
-    let start = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            if !status.success() {
-                return Err("EDL read failed".into());
-            }
-            break;
-        }
-        if start.elapsed() > Duration::from_secs(45) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("EDL read timeout".into());
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
+    prewrite::wait_for_read(&mut child, ctl)?;
     let bytes = fs::read(log)?;
     let report = String::from_utf8_lossy(&bytes);
     if !report.contains("All Finished Successfully") || report.contains("{ERROR:") {

@@ -26,8 +26,8 @@ Choose a compatible [signed kernel package](../kernel-edl/README.md). The instal
 | --- | --- |
 | ADB, Fastboot, 9008 | Checks the connection about once a second. Polling pauses while the bootloader lock state changes. |
 | ADB to EDL | Allows a different USB location after switching. Requires a single 9008 device and rechecks it before transfer. |
-| 9008 connection | Waits up to 90 seconds and retries temporary Windows device detection failures. |
-| Sahara loader transfer | Stops before writing partitions if the transfer exceeds 60 seconds. |
+| 9008 connection | No automatic timeout. Confirm the port again if connected after 90 seconds. |
+| Sahara loader transfer | You can stop the PC check, connection wait, loader transfer or pre-write read in the log panel. EDL mode may remain active. |
 | Partition writing | Warns after 60 seconds without progress, then every 30 seconds. The app does not force the write to stop. |
 
 If another 9008 device appears first during the switch, the app may select it. Keep only the target tablet connected throughout. Legacy stock kernel recovery requires authorized ADB. Before relocking the bootloader, verify that the installed firmware can boot with the bootloader locked.

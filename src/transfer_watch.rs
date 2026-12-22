@@ -72,11 +72,11 @@ fn host_error(body: &str) -> bool {
     .any(|prefix| body.starts_with(prefix))
 }
 
-pub fn sahara(c: &mut Command, tx: &Tx) -> Result<()> {
-    run_loader(c, tx, STALL)
+pub fn sahara(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
+    ctl.run(prewrite::Phase::Loader, || run_loader(c, tx, ctl))
 }
 
-fn run_loader(c: &mut Command, tx: &Tx, limit: Duration) -> Result<()> {
+fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
     let log = tempfile::NamedTempFile::new()?;
     let mut input = log.reopen()?;
     let mut child = c
@@ -94,28 +94,14 @@ fn run_loader(c: &mut Command, tx: &Tx, limit: Duration) -> Result<()> {
             || message.contains("using sahara protocol failed");
     };
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                lines.read(&mut input, true, &mut inspect)?;
-                if !status.success() || failure {
-                    return Err(format!("Firehose 로더 전송 실패 ({status})").into());
-                }
-                return Ok(());
+        if let Some(status) = ctl.poll(&mut child)? {
+            lines.read(&mut input, true, &mut inspect)?;
+            if !status.success() || failure {
+                return Err(format!("Firehose 로더 전송 실패 ({status})").into());
             }
-            Ok(None) => {}
-            Err(error) => {
-                let _ = child.kill();
-                child.wait()?;
-                return Err(format!("Firehose 로더 종료 확인 실패 · {error}").into());
-            }
+            return Ok(());
         }
         let elapsed = started.elapsed();
-        if elapsed >= limit {
-            // If the process exited just before kill(), wait() still collects its status.
-            let _ = child.kill();
-            child.wait()?;
-            return Err("Firehose 로더 전송 60초 초과 · 파티션 쓰기를 시작하지 않았습니다.".into());
-        }
         if elapsed >= notice {
             note(
                 tx,
@@ -128,7 +114,7 @@ fn run_loader(c: &mut Command, tx: &Tx, limit: Duration) -> Result<()> {
             notice += LOADER_NOTICE;
         }
         let _ = lines.read(&mut input, false, &mut inspect);
-        thread::sleep(POLL.min(limit.saturating_sub(started.elapsed())));
+        thread::sleep(POLL);
     }
 }
 
@@ -214,6 +200,17 @@ impl WriteState {
 }
 
 pub fn write(c: &mut Command, log: &Path, tx: &Tx) -> Result<()> {
+    monitor_transfer(c, log, tx, None)
+}
+
+// Only pre-write, read-only XML may pass a control. Partition writes always
+// wait for the native tool to finish, including after a log or polling error.
+pub fn monitor_transfer(
+    c: &mut Command,
+    log: &Path,
+    tx: &Tx,
+    read: Option<&prewrite::Control>,
+) -> Result<()> {
     let output = File::create_new(log)?;
     // The reader needs its own file cursor so it cannot move the child's output cursor.
     let mut input = File::open(log)?;
@@ -224,7 +221,10 @@ pub fn write(c: &mut Command, log: &Path, tx: &Tx) -> Result<()> {
     loop {
         // Polling and log errors may be temporary. Keep the write in progress until
         // the child has exited, even if we saw a failure message or no progress.
-        let status = child.try_wait().ok().flatten();
+        let status = match read {
+            Some(ctl) => ctl.poll(&mut child)?,
+            None => child.try_wait().ok().flatten(),
+        };
         let elapsed = started.elapsed();
         let read = lines.read(&mut input, status.is_some(), |line| {
             state.line(line, elapsed, tx);
@@ -252,17 +252,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn simulate_loader_timeout_and_write_exit() {
+    fn simulate_loader_stop_and_write_exit() {
         let temp = tempfile::tempdir().unwrap();
         let (tx, _) = mpsc::channel();
-        let mut loader = ps();
-        loader.arg("Start-Sleep -Seconds 10");
-        let now = Instant::now();
-        let err = run_loader(&mut loader, &tx, Duration::from_millis(400)).unwrap_err();
+        let ctl = prewrite::Control::default();
+        let other = ctl.clone();
+        let stop = thread::spawn(move || {
+            for _ in 0..100 {
+                if other.cancel(prewrite::Phase::Loader) {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("loader did not run");
+        });
+        let err = sahara(ps().arg("Start-Sleep -Seconds 10"), &tx, &ctl).unwrap_err();
+        stop.join().unwrap();
         assert!(err
             .to_string()
             .contains("파티션 쓰기를 시작하지 않았습니다"));
-        assert!(now.elapsed() < Duration::from_secs(8));
+        let fresh = prewrite::Control::default();
+        sahara(ps().arg("Start-Sleep -Milliseconds 600"), &tx, &fresh).unwrap();
+        assert!(sahara(ps().arg("Write-Output 'ERROR: bad'"), &tx, &fresh).is_err());
+        assert!(!fresh.cancel(prewrite::Phase::Loader));
         for (i,(line,ok)) in [
             ("Write-Output '12:34:56: INFO: {All Finished Successfully}'",true),
             ("Write-Output '12:34:56: INFO: {percent files transferred 100.00%}'",false),

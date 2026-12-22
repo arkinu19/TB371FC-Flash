@@ -63,6 +63,7 @@ fn server(len: u64, start: u64, slow: bool) -> (Job, thread::JoinHandle<()>) {
     });
     (
         Job {
+            prewrite: Default::default(),
             current: Default::default(),
             tag: Some("fixture".to_string()),
             local: Some(addr),

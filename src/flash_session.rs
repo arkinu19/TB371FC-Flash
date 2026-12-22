@@ -137,12 +137,13 @@ impl Plan {
         p: &Value,
         tx: &Tx,
         recovery: Option<&str>,
-    ) -> Result<(edl::Target, String)> {
+        ctl: &prewrite::Control,
+    ) -> Result<(edl::Target, String, bool)> {
         let k = kind(p);
 
         self.unchanged(&Self::capture(k)?)?;
         let program = destination(p, recovery)?;
-        let target = match &self {
+        let (target, late) = match &self {
             Self::Automatic(id, _) => {
                 diagnostics::event("stage=device_eligibility");
                 if k == "edl_force49" {
@@ -173,19 +174,19 @@ impl Plan {
                 diagnostics::event("stage=reboot_edl");
                 adb(&["-s", id, "reboot", "edl"])?;
                 diagnostics::event("stage=wait_9008");
-                edl::wait(tx)?
+                edl::wait(tx, ctl)?
             }
-            Self::Attached(t) => t.clone(),
+            Self::Attached(t) => (t.clone(), false),
             Self::Manual(_) => {
                 note(tx, 0., edl_prompt(false));
                 diagnostics::event("stage=wait_9008");
-                edl::wait(tx)?
+                edl::wait(tx, ctl)?
             }
         };
         // Firmware mode changes can enumerate on a different controller path.
         // Only recheck the acquired 9008 target within that mode.
         diagnostics::event("stage=edl_target_acquired");
-        Ok((target, program))
+        Ok((target, program, late))
     }
 }
 

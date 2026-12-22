@@ -132,9 +132,27 @@ fn locked(path: &Path) -> Result<File> {
         .open(path)?)
 }
 fn pin(path: &Path, size: Option<u64>, expected: &str) -> Result<File> {
+    pin_checked(path, size, expected, None)
+}
+struct CheckedReader<'a, R>(R, Option<&'a prewrite::Control>);
+impl<R: Read> Read for CheckedReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.1.is_some_and(prewrite::Control::cancelled) {
+            return Err(io::Error::other("Cancelled"));
+        }
+        self.0.read(buf)
+    }
+}
+fn pin_checked(
+    path: &Path,
+    size: Option<u64>,
+    expected: &str,
+    ctl: Option<&prewrite::Control>,
+) -> Result<File> {
     let mut file = locked(path)?;
     let len = file.metadata()?.len();
-    if size.is_some_and(|s| s != len) || hash(&mut file, len)? != expected {
+    if size.is_some_and(|s| s != len) || hash(&mut CheckedReader(&mut file, ctl), len)? != expected
+    {
         return Err(format!("SHA-256 / size · {}", path.display()).into());
     }
     Ok(file)
@@ -170,22 +188,28 @@ fn loader() -> PathBuf {
     home().join("tools/fh_loader.exe")
 }
 const LOADER_HASH: &str = "dea55ec366c9b9a85c6b16b91b6796d8bace3c834850d7307ae17cacb91c5145";
-pub(super) fn validate(image: &Path) -> Result<()> {
+pub(super) fn validate(image: &Path, ctl: &prewrite::Control) -> Result<()> {
     recovery_dir()?;
     pin(&loader(), None, LOADER_HASH)?;
-    check_images(image)?;
+    for (name, _, _, _, n, expected) in PLAN {
+        if ctl.cancelled() {
+            return Err("Cancelled".into());
+        }
+        pin_checked(&image.join(name), Some(n * 4096), expected, Some(ctl))?;
+    }
     Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Inspect,
+    After,
     Program,
     Verify,
 }
 impl Mode {
     fn rows(self) -> &'static [Row] {
-        if self == Self::Inspect {
+        if matches!(self, Self::Inspect | Self::After) {
             &PROBE
         } else {
             &PLAN
@@ -216,7 +240,7 @@ fn durable(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 fn transfer_label(mode: Mode, phase: &str, fraction: f32) -> String {
-    if mode == Mode::Inspect {
+    if matches!(mode, Mode::Inspect | Mode::After) {
         return phase.to_owned();
     }
     format!("{phase} · {:.2}%", fraction.clamp(0., 1.) * 100.)
@@ -224,6 +248,7 @@ fn transfer_label(mode: Mode, phase: &str, fraction: f32) -> String {
 struct Session<'a> {
     root: &'a Path,
     target: &'a edl::Target,
+    ctl: &'a prewrite::Control,
     tx: &'a Tx,
 }
 impl Session<'_> {
@@ -264,7 +289,13 @@ impl Session<'_> {
                     );
                 }
             });
-            transfer_watch::write(&mut command, &log, &sender)
+            if mode == Mode::Inspect {
+                self.ctl.run(prewrite::Phase::Read, || {
+                    transfer_watch::monitor_transfer(&mut command, &log, &sender, Some(self.ctl))
+                })
+            } else {
+                transfer_watch::write(&mut command, &log, &sender)
+            }
         })?;
         for &(name, _, _, _, n, _) in mode.rows() {
             if dir.join(name).metadata()?.len() != n * 4096 {
@@ -279,9 +310,9 @@ impl Session<'_> {
         fs::create_dir(&dir)?;
         Ok(dir)
     }
-    fn inspect(&self, name: &str, phase: &str, p: f32) -> Result<[Vec<u8>; 3]> {
+    fn inspect(&self, mode: Mode, name: &str, phase: &str, p: f32) -> Result<[Vec<u8>; 3]> {
         let dir = self.stage(name)?;
-        self.send(&dir, Mode::Inspect, phase, p, p + 0.01)?;
+        self.send(&dir, mode, phase, p, p + 0.01)?;
         let [a, b, c] = PROBE.map(|r| fs::read(dir.join(r.0)));
         let data = [a?, b?, c?];
         super::force_layout::validate(&data[0], &data[1], &data[2])?;
@@ -289,29 +320,35 @@ impl Session<'_> {
     }
     fn execute(&self, image: &Path, confirm: impl FnOnce() -> Result<()>) -> Result<()> {
         let _loader = pin(&loader(), None, LOADER_HASH)?;
-        let original = self.inspect("preflight", "파티션 배치 확인 중", 0.07)?;
+        let original = self.inspect(Mode::Inspect, "preflight", "파티션 배치 확인 중", 0.07)?;
         note(self.tx, 0.08, "설치 이미지 준비 중");
         let write = self.stage("write")?;
         let mut held = Vec::new();
-        for (name, _, _, _, n, h) in PLAN {
-            let path = write.join(name);
-            let mut output = File::create_new(&path)?;
-            io::copy(
-                &mut File::open(image.join(name))?.take(n * 4096 + 1),
-                &mut output,
-            )?;
-            drop(output);
-            held.push(pin(&path, Some(n * 4096), h)?);
-        }
+        self.ctl.run(prewrite::Phase::Read, || {
+            for (name, _, _, _, n, h) in PLAN {
+                let path = write.join(name);
+                let mut output = File::create_new(&path)?;
+                io::copy(
+                    &mut CheckedReader(
+                        File::open(image.join(name))?.take(n * 4096 + 1),
+                        Some(self.ctl),
+                    ),
+                    &mut output,
+                )?;
+                drop(output);
+                held.push(pin_checked(&path, Some(n * 4096), h, Some(self.ctl))?);
+            }
+            Ok(())
+        })?;
         confirm()?;
-        if self.inspect("before", "파티션 배치 확인 중", 0.15)? != original {
+        if self.inspect(Mode::Inspect, "before", "파티션 배치 확인 중", 0.15)? != original {
             return Err("GPT / LP changed before write".into());
         }
         self.send(&write, Mode::Program, "강제 업데이트 기록 중", 0.16, 0.56)?;
         let verify = self.stage("verify")?;
         self.send(&verify, Mode::Verify, "기록 결과 확인 중", 0.56, 0.95)?;
         check_images(&verify)?;
-        let after = self.inspect("after", "설치 후 배치 확인 중", 0.97)?;
+        let after = self.inspect(Mode::After, "after", "설치 후 배치 확인 중", 0.97)?;
         if after[..2] != original[..2] || after[2] != fs::read(write.join("super_qfil_1.img"))? {
             return Err("GPT / LP readback mismatch".into());
         }
@@ -322,6 +359,7 @@ pub(super) fn apply(
     image: &Path,
     target: &edl::Target,
     tx: &Tx,
+    ctl: &prewrite::Control,
     confirm: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let root = tempfile::Builder::new()
@@ -332,6 +370,7 @@ pub(super) fn apply(
         root: &root,
         target,
         tx,
+        ctl,
     };
     session
         .execute(image, confirm)
@@ -341,6 +380,19 @@ pub(super) fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelled_image_check_stops_before_next_chunk() {
+        let ctl = prewrite::Control::default();
+        let mut reader = CheckedReader(&b"abc"[..], Some(&ctl));
+        assert!(ctl
+            .run(prewrite::Phase::Check, || {
+                assert!(ctl.cancel(prewrite::Phase::Check));
+                assert!(hash(&mut reader, 3).is_err());
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(reader.0.len(), 3);
+    }
     #[test]
     fn force_progress_uses_phase_percent() {
         for (percent, expected) in [
@@ -372,7 +424,7 @@ mod tests {
                 .iter()
                 .all(|r| r.2 != lun || r.3 + r.4 <= start || start + n <= r.3));
         }
-        for mode in [Mode::Inspect, Mode::Verify] {
+        for mode in [Mode::Inspect, Mode::After, Mode::Verify] {
             assert!(!mode.xml().contains("<program"));
             assert_eq!(mode.xml().matches("<read ").count(), mode.rows().len());
         }

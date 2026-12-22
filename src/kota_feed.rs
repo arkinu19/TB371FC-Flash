@@ -269,7 +269,7 @@ fn live_update_packages() {
             prepare(p, dir.path(), &tx, &download::Job::new(Some(tag.clone()))).unwrap();
         if p["_kota"] == true {
             kernel_edl::verify_images(p, &root.join("image")).unwrap();
-            loader_workspace(p, &root, &tx).unwrap();
+            loader_workspace(p, &root, &tx, &Default::default()).unwrap();
         } else {
             delta::validate(&root.join("image")).unwrap();
         }

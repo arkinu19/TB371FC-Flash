@@ -95,6 +95,7 @@ impl Meter {
 
 #[derive(Default, Clone)]
 pub struct Job {
+    pub prewrite: prewrite::Control,
     current: Arc<Mutex<Option<View>>>,
     tag: Option<String>,
     #[cfg(test)]

@@ -188,7 +188,6 @@ fn active_port(
 
 pub const CHANGED: &str = "USB 연결 위치나 대상 기기가 바뀌었습니다. 처음부터 다시 확인하세요.";
 pub const MULTIPLE: &str = "다른 USB 기기를 분리하세요.";
-const TIMEOUT: &str = "9008 연결 시간 초과 · USB 연결과 드라이버를 확인하세요.";
 const QUERY: &str = "9008 조회 실패";
 
 #[derive(Clone, PartialEq, Eq)]
@@ -380,26 +379,28 @@ pub fn scan(refresh: bool) -> (std::result::Result<String, String>, Driver) {
     (Ok(status), driver)
 }
 
-const LIMIT: Duration = Duration::from_secs(90);
+const RECONFIRM_AFTER: Duration = Duration::from_secs(90);
 const SLOW: &str = "Windows에서 9008 포트를 준비 중입니다. USB 연결을 유지하세요.";
 
-// During hotplug even a normal re-enumeration can momentarily report a missing
-// driver or a vanished devnode. Retry only until the original deadline.
-fn poll(state: Result<Probe>, elapsed: Duration) -> Result<Option<Target>> {
+// A late device requires an explicit COM-port confirmation before transfer.
+fn poll(state: Result<Probe>, elapsed: Duration) -> Result<Option<(Target, bool)>> {
     match state {
         Ok(Probe::Multiple) => Err(MULTIPLE.into()),
-        Ok(Probe::Connected(t)) if elapsed <= LIMIT => Ok(Some(t)),
-        _ if elapsed < LIMIT => Ok(None),
-        Ok(Probe::Pending(d)) => Err(d.message().into()),
-        Err(e) => Err(e),
-        _ => Err(TIMEOUT.into()),
+        Ok(Probe::Connected(t)) => Ok(Some((t, elapsed >= RECONFIRM_AFTER))),
+        _ => Ok(None),
     }
 }
 
-pub fn wait(tx: &Tx) -> Result<Target> {
+pub fn wait(tx: &Tx, ctl: &prewrite::Control) -> Result<(Target, bool)> {
+    ctl.run(prewrite::Phase::Wait, || wait_for_device(tx, ctl))
+}
+
+fn wait_for_device(tx: &Tx, ctl: &prewrite::Control) -> Result<(Target, bool)> {
     let start = Instant::now();
     let mut warned = false;
+    let mut reported = false;
     loop {
+        if ctl.cancelled() { return Err("Cancelled".into()); }
         let state = probe();
         let elapsed = start.elapsed();
         if !warned
@@ -409,10 +410,20 @@ pub fn wait(tx: &Tx) -> Result<Target> {
             note(tx, 0., SLOW);
             warned = true;
         }
+        if !reported && elapsed >= Duration::from_secs(15) {
+            if let Some(reason) = match &state {
+                Ok(Probe::Pending(driver)) => Some(driver.message()),
+                Err(_) => Some(QUERY),
+                _ => None,
+            } {
+                note(tx, 0., format!("대기를 중단한 후 확인하세요. · {reason}"));
+                reported = true;
+            }
+        }
         if let Some(target) = poll(state, elapsed)? {
             return Ok(target);
         }
-        thread::sleep(Duration::from_millis(400).min(LIMIT.saturating_sub(start.elapsed())));
+        thread::sleep(Duration::from_millis(400));
     }
 }
 
@@ -499,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn delayed_driver_and_transient_pnp_share_one_deadline() {
+    fn delayed_driver_and_transient_pnp_do_not_expire() {
         for (t, s) in [
             (0, Ok(Probe::Empty)),
             (6, Ok(Probe::Pending(Driver::Missing))),
@@ -518,20 +529,16 @@ mod tests {
             Ok(Probe::Pending(Driver::Missing)),
             Err(QUERY.into()),
         ] {
-            assert!(poll(state, LIMIT).is_err());
+            assert!(poll(state, Duration::from_secs(600)).unwrap().is_none());
         }
-        assert!(poll(
-            Ok(Probe::Connected(target(1))),
-            LIMIT + Duration::from_millis(1)
-        )
-        .is_err());
+        assert!(poll(Ok(Probe::Connected(target(1))), Duration::from_secs(600)).unwrap().unwrap().1);
     }
 
     #[test]
     fn capture_single_edl_target_at_any_usb_location() {
         for connected in [target(1), target(2)] {
             let captured = poll(Ok(Probe::Connected(connected.clone())), Duration::ZERO).unwrap();
-            assert!(captured == Some(connected));
+            assert!(captured == Some((connected, false)));
         }
         assert!(poll(Ok(Probe::Multiple), Duration::ZERO).is_err());
     }

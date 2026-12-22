@@ -548,7 +548,7 @@ mod tests {
                 }
             }
             if std::env::var_os("TB371FC_QA_SIMULATE").is_some() {
-                loader_workspace(&p, &root, &tx).unwrap();
+                loader_workspace(&p, &root, &tx, &Default::default()).unwrap();
                 verify_images(&p, &img).unwrap();
             }
             let xml = programs(&p);

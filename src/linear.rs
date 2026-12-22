@@ -653,13 +653,24 @@ impl App {
                     .join("\n"),
             );
         }
-        if button(
-            ui,
-            area(r.right() - s.pad - w, y, w, h),
-            tr("기록 지우기"),
-            true,
-            false,
-        ) {
+        let action = area(r.right() - s.pad - w, y, w, h);
+        let ctl = &self.download.prewrite;
+        if let Some(phase) = ctl.active() {
+            let label = if ctl.cancelled() { "중단 처리 중" } else {
+                match phase {
+                    prewrite::Phase::Check => "검사 중단",
+                    prewrite::Phase::Wait => "대기 중단",
+                    prewrite::Phase::Loader => "로더 중단",
+                    prewrite::Phase::Read => "읽기 중단",
+                }
+            };
+            let stop = ui.push_id(("prewrite", phase as u8), |ui| {
+                button(ui, action, tr(label), !ctl.cancelled(), false)
+            });
+            if stop.inner {
+                ctl.cancel(phase);
+            }
+        } else if button(ui, action, tr("기록 지우기"), true, false) {
             self.history.lines.clear();
         }
         let stripe = y + h + if s.small { 2. } else { 6. };

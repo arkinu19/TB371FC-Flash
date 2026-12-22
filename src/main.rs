@@ -16,6 +16,7 @@ mod manual_port;
 mod monitor;
 mod ota_edl;
 mod prepared;
+mod prewrite;
 mod presentation;
 mod sn;
 mod transfer_watch;
@@ -386,7 +387,7 @@ fn edl_prompt(authorized: bool) -> &'static str {
     if authorized {
         "EDL 모드로 진입합니다"
     } else {
-        "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)"
+        "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결"
     }
 }
 fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String> {
@@ -411,18 +412,20 @@ fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String
 // Keep loader arguments short even when the cache is under a long Unicode path.
 // Disposable cwd is a sibling of image, so logs never affect the cache receipt.
 const IMAGE_PATH: &str = r"..\image";
-fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx) -> Result<tempfile::TempDir> {
-    let work = tempfile::tempdir_in(firmware)?;
-    installed_tools(work.path())?;
-    if kind(p) == "edl_force49" {
-        force_transfer::validate(&firmware.join("image"))?;
-    }
-    if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0 || kind(p) == "edl_force49" {
-        check_loader(p, work.path(), tx)?;
-    }
-    Ok(work)
+fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control) -> Result<tempfile::TempDir> {
+    ctl.run(prewrite::Phase::Check, || {
+        let work = tempfile::tempdir_in(firmware)?;
+        installed_tools(work.path())?;
+        if kind(p) == "edl_force49" {
+            force_transfer::validate(&firmware.join("image"), ctl)?;
+        }
+        if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0 || kind(p) == "edl_force49" {
+            check_loader(p, work.path(), tx, ctl)?;
+        }
+        Ok(work)
+    })
 }
-fn check_loader(p: &Value, root: &Path, tx: &Tx) -> Result<()> {
+fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
     use std::process::Stdio;
     note(tx, 0., "EDL 전환 전 XML 및 이미지 경로 검사 중");
     let names = kernel_edl::programs(p);
@@ -432,6 +435,7 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx) -> Result<()> {
         names.split(',').collect()
     };
     for xml in groups {
+        if ctl.cancelled() { return Err("Cancelled".into()); }
         let log = root.join("simulation.log");
         let mut child = cmd(root.join("tools/fh_loader.exe"))
             .current_dir(root)
@@ -448,19 +452,11 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx) -> Result<()> {
             .stderr(Stdio::null())
             .stdout(File::create(&log)?)
             .spawn()?;
-        let start = std::time::Instant::now();
         let status = loop {
-            if let Some(exit) = child.try_wait()? {
+            if let Some(exit) = ctl.poll(&mut child)? {
                 break exit;
             }
-            if start.elapsed()
-                > Duration::from_secs(if package_category(p) == 0 { 300 } else { 30 })
-            {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("PC 파일 검사 시간 초과 · 기기에 전송하지 않았습니다.".into());
-            }
-            thread::sleep(Duration::from_millis(40));
+            thread::sleep(Duration::from_millis(100));
         };
         let text = String::from_utf8_lossy(&fs::read(&log)?).into_owned();
         if !status.success()
@@ -500,7 +496,7 @@ fn flash(
     let (temporary, firmware) = prepare(p, dir, tx, dl)?;
     let img = firmware.join("image");
     diagnostics::event("stage=loader_preflight");
-    let run_dir = loader_workspace(p, &firmware, tx)?;
+    let run_dir = loader_workspace(p, &firmware, tx, &dl.prewrite)?;
     let root = run_dir.path();
     let tools = root.join("tools");
     if kind(p) == "edl_delta" {
@@ -513,8 +509,8 @@ fn flash(
         flash_session::Plan::Automatic(id, _) if kind(p) == "edl_force49" => Some(id.clone()),
         _ => None,
     };
-    let (target, mut program) = session.connect(p, tx, recovery)?;
-    if manual {
+    let (target, mut program, late) = session.connect(p, tx, recovery, &dl.prewrite)?;
+    if manual || late {
         diagnostics::event("stage=manual_9008_confirmation");
         manual_port::confirm(prompts, &target, tx)?;
     }
@@ -527,12 +523,12 @@ fn flash(
         cmd(tools.join("QSaharaServer.exe"))
             .current_dir(root)
             .args(["-p", &port, "-s", &format!("13:{}", loader.display())]),
-        tx,
+        tx, &dl.prewrite,
     )?;
     thread::sleep(Duration::from_secs(2));
     if kind(p) == "edl_force49" {
         let mut cancelled = false;
-        let result = force_transfer::apply(&img, &target, tx, || {
+        let result = force_transfer::apply(&img, &target, tx, &dl.prewrite, || {
             let answer = manual_port::confirm_write(prompts, &target, tx);
             cancelled = answer.is_err();
             answer
@@ -555,7 +551,10 @@ fn flash(
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
         diagnostics::event("stage=delta_base_check");
-        program = delta::select(&img, &delta::read(&tools, &port, tx, false)?)?;
+        let base = dl.prewrite.run(prewrite::Phase::Read, || {
+            delta::read(&tools, &port, tx, false, Some(&dl.prewrite))
+        })?;
+        program = delta::select(&img, &base)?;
         note(tx, 0.09, format!("EDL · {program}"));
     }
     let mut fh = cmd(tools.join("fh_loader.exe"));
@@ -568,7 +567,9 @@ fn flash(
         diagnostics::event("stage=verify_kernel");
         kernel_edl::verify_images(p, &img)?;
         flash_session::before_transfer(&target)?;
-        kernel_family::check(p, &program, &tools, &port, tx)?;
+        dl.prewrite.run(prewrite::Phase::Read, || {
+            kernel_family::check(p, &program, &tools, &port, tx, Some(&dl.prewrite))
+        })?;
     }
     if temporary.is_none() && !prepared::valid(p, &firmware) {
         return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
@@ -586,7 +587,7 @@ fn flash(
     if kind(p) == "edl_delta" {
         flash_session::before_transfer(&target)?;
         diagnostics::event("stage=verify_written_delta");
-        delta::verify_after(&img, &delta::read(&tools, &port, tx, true)?)?;
+        delta::verify_after(&img, &delta::read(&tools, &port, tx, true, None)?)?;
         flash_session::before_transfer(&target)?;
         run(cmd(tools.join("fh_loader.exe"))
             .current_dir(root)
@@ -617,7 +618,7 @@ fn task(
             let p = item.as_ref().ok_or("No verified firmware selection")?;
             if p["_local_test"] == true {
                 let (_stage, root) = prepare(p, &dir, tx, dl)?;
-                loader_workspace(p, &root, tx)?;
+                loader_workspace(p, &root, tx, &dl.prewrite)?;
                 return Ok(format!("검증 완료 · {}", p["title"]));
             }
             diagnostics::event("stage=obtain_zip");
@@ -891,10 +892,11 @@ impl App {
             }
             let trace = diagnostics::begin(n, item.as_ref(), &tx);
             let result = task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref());
-            if trace.is_some() && !diagnostics::finish(&result, dl.stopped()) {
+            if trace.is_some() && !diagnostics::finish(&result, dl.stopped() || dl.prewrite.cancelled()) {
                 note(&tx, 0., "진단 로그 일부를 저장하지 못했습니다.");
             }
             match result {
+                Err(e) if dl.prewrite.cancelled() => note(&tx, 0., e.to_string()),
                 Err(_) if dl.stopped() => note(&tx, 0., download::stopped_label(lang)),
                 Ok(s) => note(&tx, 1., s),
                 Err(e) => note(&tx, -1., format!("중단 · {e}")),
@@ -1302,7 +1304,7 @@ fn main() -> Result<()> {
                 kernel_edl::verify_images(p, &image)?;
             }
             if package_category(p) == 0 || kind(p) == "edl_force49" {
-                loader_workspace(p, &root, &tx)?;
+                loader_workspace(p, &root, &tx, &Default::default())?;
             }
             checked.push(serde_json::json!({"file":p["file"],"category":package_category(p),"programs":kernel_edl::programs(p)}));
         }
@@ -1885,7 +1887,7 @@ mod tests {
         assert_eq!(edl_prompt(true), "EDL 모드로 진입합니다");
         assert_eq!(
             edl_prompt(false),
-            "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)"
+            "ADB 연결 감지 안됨 · 9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결"
         );
         let table = Languages::parse(include_str!("languages.txt")).unwrap();
         for lang in 1..7 {
@@ -1894,6 +1896,9 @@ mod tests {
                 edl_prompt(true),
                 edl::INSTALL,
                 edl::REPAIR,
+                "검사 중단", "대기 중단", "로더 중단", "읽기 중단", "중단 처리 중",
+                "PC 검사를 중단했습니다. 기기에 전송하지 않았습니다.",
+                "EDL 작업을 중단했습니다. 파티션 쓰기를 시작하지 않았습니다.",
             ] {
                 assert!(!table
                     .translate(lang, text)

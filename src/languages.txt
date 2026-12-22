@@ -19,7 +19,6 @@ Fastboot 전환 요청 완료|Fastboot requested|Fastboot への移行を要求�
 9008 드라이버 조회 실패|Cannot check the 9008 driver|9008 ドライバーを確認できません|无法检查 9008 驱动|無法檢查 9008 驅動程式|Không thể kiểm tra trình điều khiển 9008|Не удалось проверить драйвер 9008
 설치 필요|Install|要導入|需安装|需安裝|Cần cài|Установить
 포트 오류|Port error|ポート異常|端口错误|連接埠錯誤|Lỗi cổng|Сбой порта
-9008 연결 시간 초과 · USB 연결과 드라이버를 확인하세요.|9008 timeout · Check USB and driver|9008 タイムアウト · USB とドライバーを確認してください|9008 连接超时 · 检查 USB 和驱动|9008 連線逾時 · 檢查 USB 和驅動程式|Hết giờ 9008 · Kiểm tra USB và trình điều khiển|Тайм-аут 9008 · Проверьте USB и драйвер
 9008 드라이버 설치|Install 9008 driver|9008 ドライバーを導入|安装 9008 驱动|安裝 9008 驅動程式|Cài trình điều khiển 9008|Установить драйвер 9008
 설치할 패키지|Select a package|パッケージを選択|选择安装包|選擇安裝套件|Chọn gói cài đặt|Выберите пакет
 전체 설치 시 내부 데이터가 초기화됩니다. 먼저 백업하세요.|A full install erases all internal data. Back up first.|全体インストールで内部データが消去されます。先にバックアップしてください。|完整安装会清除内部数据。请先备份。|完整安裝將清除內部資料，請先備份。|Cài mới sẽ xóa dữ liệu trong máy. Hãy sao lưu trước.|Все данные во внутренней памяти будут удалены. Сначала сделайте резервную копию.
@@ -59,7 +58,7 @@ GitHub 조각 다운로드 실패 · 원본 ZIP을 패키지 폴더에 넣어도
 잘못된 ZIP 경로|Invalid ZIP path|ZIP パスが無効です|ZIP 路径无效|ZIP 路徑無效|Đường dẫn ZIP sai|Неверный путь ZIP
 압축 해제|Extracting|展開中|正在解压|正在解壓縮|Đang giải nén|Распаковка
 누락|missing|なし|缺失|缺少|bị thiếu|отсутствует
-9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결 (90초)|Waiting for 9008 · Power off, hold Volume Up and connect USB (90 s)|9008 待機中 · 電源を切り音量＋を押しながら USB 接続（90 秒）|等待 9008 · 关机后按住音量加键连接 USB（90 秒）|等待 9008 · 關機後按住音量加鍵連接 USB（90 秒）|Chờ 9008 · Tắt máy, giữ tăng âm lượng và cắm USB (90 giây)|Ожидание 9008 · Выключите планшет и подключите USB, удерживая громкость + (90 с)
+9008 대기 · 전원을 끈 뒤 볼륨 + 를 누른 채 USB 연결|Waiting for 9008 · Power off, hold Volume Up and connect USB|9008 待機中 · 電源を切り音量＋を押しながら USB 接続|等待 9008 · 关机后按住音量加键连接 USB|等待 9008 · 關機後按住音量加鍵連接 USB|Chờ 9008 · Tắt máy, giữ tăng âm lượng và cắm USB|Ожидание 9008 · Выключите планшет и подключите USB, удерживая громкость +
 다른 USB 기기를 분리하세요.|Disconnect other USB devices.|他の USB 端末を外してください。|请断开其他 USB 设备。|請移除其他 USB 裝置。|Ngắt thiết bị USB khác.|Отключите другие USB-устройства.
 9008 연결됨 · Firehose 로더 전송 중|9008 connected · Sending Firehose loader|9008 接続 · Firehose 送信中|9008 已连接 · 正在发送 Firehose|9008 已連線 · 正在傳送 Firehose|Đã kết nối 9008 · Đang gửi Firehose|9008 подключён · Передача Firehose
 파티션 쓰기 중 · USB 연결을 유지하세요.|Writing partitions. Keep USB connected.|書き込み中。USB を抜かないでください。|正在写入分区，请勿断开 USB。|正在寫入分割區，請勿拔除 USB。|Đang ghi phân vùng. Không rút USB.|Запись разделов. Не отключайте USB.
@@ -124,7 +123,6 @@ USB 연결 위치나 대상 기기가 바뀌었습니다. 처음부터 다시 �
 Windows에서 9008 포트를 준비 중입니다. USB 연결을 유지하세요.|Windows is preparing the 9008 port. Keep USB connected.|Windows が 9008 ポートを準備しています。USB を抜かないでください。|Windows 正在准备 9008 端口。请保持 USB 连接。|Windows 正在準備 9008 連接埠。請保持 USB 連線。|Windows đang chuẩn bị cổng 9008. Không rút USB.|Windows подготавливает порт 9008. Не отключайте USB.
 Firehose 로더 전송 실패|Firehose loader transfer failed|Firehose ローダーの転送に失敗しました|Firehose 加载程序传输失败|Firehose 載入程式傳輸失敗|Không thể truyền bộ nạp Firehose|Не удалось передать загрузчик Firehose
 Firehose 로더 종료 확인 실패|Cannot verify that the Firehose loader exited|Firehose ローダーの終了を確認できません|无法确认 Firehose 加载程序已退出|無法確認 Firehose 載入程式已結束|Không thể xác nhận bộ nạp Firehose đã thoát|Не удалось подтвердить завершение работы загрузчика Firehose
-Firehose 로더 전송 60초 초과 · 파티션 쓰기를 시작하지 않았습니다.|Firehose loader transfer exceeded 60 seconds · Partition writing did not start.|Firehose ローダーの転送が 60 秒を超えました · パーティションの書き込みは開始されていません。|Firehose 加载程序传输超过 60 秒 · 尚未开始写入分区。|Firehose 載入程式傳輸超過 60 秒 · 尚未開始寫入分割區。|Quá 60 giây truyền bộ nạp Firehose · Chưa bắt đầu ghi phân vùng.|Передача загрузчика Firehose заняла более 60 секунд · Запись разделов не началась.
 Firehose 로더 전송 지연|Firehose loader transfer delayed|Firehose ローダーの転送が遅れています|Firehose 加载程序传输延迟|Firehose 載入程式傳輸延遲|Truyền bộ nạp Firehose bị chậm|Передача загрузчика Firehose задерживается
 파티션 쓰기 진행 재개|Partition writing resumed|パーティションの書き込みを再開しました|分区写入已恢复|分割區寫入已恢復|Đã tiếp tục ghi phân vùng|Запись разделов возобновилась
 파티션 전송 완료 · 도구 종료 대기 중 · USB 연결을 유지하세요.|Partition transfer complete · Waiting for the tool to exit · Keep USB connected.|パーティションの転送完了 · ツールの終了を待機中 · USB を抜かないでください。|分区传输完成 · 正在等待工具退出 · 请保持 USB 连接。|分割區傳輸完成 · 正在等待工具結束 · 請保持 USB 連線。|Đã truyền xong phân vùng · Đang chờ công cụ thoát · Không rút USB.|Передача разделов завершена · Ожидание выхода из утилиты · Не отключайте USB.
@@ -154,7 +152,6 @@ TB371FC의 활성 슬롯이 A인지 직접 확인하세요. 설치 기반이 다
 진단 로그 일부를 저장하지 못했습니다.|Some diagnostic entries were not saved.|診断ログの一部を保存できませんでした。|部分诊断日志未保存。|部分診斷記錄未儲存。|Không lưu được một phần nhật ký.|Часть журнала не сохранена.
 진단 로그|Diagnostic log|診断ログ|诊断日志|診斷記錄|Nhật ký chẩn đoán|Журнал диагностики
 EDL 전환 전 XML 및 이미지 경로 검사 중|Checking XML and image paths before EDL|EDL 移行前に XML とイメージのパスを確認中|正在检查 XML 和镜像路径|正在檢查 XML 和映像路徑|Đang kiểm tra XML và đường dẫn ảnh|Проверка XML и путей к образам перед EDL
-PC 파일 검사 시간 초과 · 기기에 전송하지 않았습니다.|File check timed out. Nothing sent to device.|ファイル確認がタイムアウトしました。転送は行われていません。|文件检查超时，未向设备发送数据。|檔案檢查逾時，未向裝置傳送資料。|Hết thời gian kiểm tra. Chưa truyền dữ liệu.|Проверка прервана по тайм-ауту. Данные не переданы.
 PC 파일 검사 실패|File check failed|ファイル確認失敗|文件检查失败|檔案檢查失敗|Lỗi kiểm tra tệp|Ошибка проверки файлов
 및 이미지 경로를 확인하세요. 기기에 전송하지 않았습니다.|and image paths must be checked. Nothing sent to device.|とイメージのパスを確認してください。転送は行われていません。|请检查镜像路径，未发送数据。|請檢查映像路徑，未傳送資料。|Kiểm tra đường dẫn ảnh. Chưa truyền dữ liệu.|Проверьте пути к образам. Данные не переданы.
 이미 적용된 업데이트입니다.|Update already applied.|適用済みです。|已安装此更新。|已安裝此更新。|Đã cài bản cập nhật này.|Обновление уже установлено.
@@ -189,3 +186,11 @@ OTA 패치 제거 요청 완료 · 재부팅 후 확인하세요.|OTA patch remo
 OTA 폴더와 기본 사용자 잠금 해제 상태를 확인하세요.|Check the OTA folder and make sure the primary user profile is unlocked.|OTA フォルダーを確認し、メインユーザーのロックが解除されていることを確認してください。|请检查 OTA 文件夹，并确认主用户已解锁。|請檢查 OTA 資料夾，並確認主要使用者已解鎖。|Hãy kiểm tra thư mục OTA và đảm bảo hồ sơ người dùng chính đã được mở khóa.|Проверьте папку OTA и убедитесь, что профиль основного пользователя разблокирован.
 강제 업데이트 기록 확인|Confirm forced update|強制更新の書き込み確認|确认写入强制更新|確認寫入強制更新|Xác nhận ghi bản cập nhật bắt buộc|Подтвердите запись принудительного обновления
 원본 파티션은 자동 백업되지 않습니다.|Original partitions will not be backed up automatically.|元のパーティションは自動でバックアップされません。|不会自动备份原始分区。|不會自動備份原始分割區。|Các phân vùng gốc sẽ không được tự động sao lưu.|Автоматическая резервная копия исходных разделов не создаётся.
+검사 중단|Stop check|検査中止|停止检查|停止檢查|Dừng kiểm tra|Стоп проверки
+대기 중단|Stop waiting|待機中止|停止等待|停止等待|Dừng chờ|Не ждать
+로더 중단|Stop loader|転送中止|停止传输|停止傳輸|Dừng nạp|Стоп загрузки
+읽기 중단|Stop read|読取中止|停止读取|停止讀取|Dừng đọc|Стоп чтения
+중단 처리 중|Stopping…|中止処理中|正在停止|正在停止|Đang dừng|Остановка…
+PC 검사를 중단했습니다. 기기에 전송하지 않았습니다.|PC check stopped. Nothing was sent to the device.|PC 検査を中止しました。端末には送信していません。|已停止电脑检查。未向设备发送数据。|已停止電腦檢查。未向裝置傳送資料。|Đã dừng kiểm tra trên PC. Chưa gửi dữ liệu tới thiết bị.|Проверка остановлена. Данные на устройство не передавались.
+EDL 작업을 중단했습니다. 파티션 쓰기를 시작하지 않았습니다.|EDL stopped. Partition writing did not start.|EDL を中止しました。パーティションへの書き込みは開始していません。|已停止 EDL，尚未开始写入分区。|已停止 EDL，尚未開始寫入分割區。|Đã dừng EDL. Chưa bắt đầu ghi phân vùng.|EDL остановлен. Запись разделов не началась.
+대기를 중단한 후 확인하세요.|Stop waiting before troubleshooting.|待機を中止してから確認してください。|请先停止等待再检查。|請先停止等待再檢查。|Hãy dừng chờ trước khi kiểm tra.|Перед проверкой остановите ожидание.
