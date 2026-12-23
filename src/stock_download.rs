@@ -244,6 +244,9 @@ fn stop(ui: &mut egui::Ui, lang: usize, job: Option<&Job>) {
         }
     }
 }
+pub fn running(ctx: &egui::Context) -> bool {
+    current(ctx).is_some_and(|j| j.active())
+}
 pub fn background(ui: &mut egui::Ui, lang: usize, elsewhere: bool) -> bool {
     let Some(job) = current(ui.ctx()).filter(|j| j.active()) else {
         return false;

@@ -251,6 +251,7 @@ impl Job {
                 if !url.starts_with("https://github.com/arkinu19/TB371FC-OneUI9/releases/download/")
                     && !url.starts_with(crate::ota_edl::DOWNLOAD)
                     && !url.starts_with(crate::kota_feed::DOWNLOAD)
+                    && !url.starts_with(crate::update::DOWNLOAD)
                 {
                     return Err("Invalid download source".into());
                 }

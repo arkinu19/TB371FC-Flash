@@ -20,6 +20,7 @@ mod prewrite;
 mod presentation;
 mod sn;
 mod transfer_watch;
+mod update;
 mod usb_location;
 use edl::ports;
 mod linear;
@@ -739,6 +740,7 @@ impl History {
     }
 }
 struct App {
+    updater: update::Updater,
     force_warning: bool,
     force_backup: bool,
     force_list: bool,
@@ -791,6 +793,7 @@ impl App {
         if n > 6 || (n == 1 && (!self.ack || self.driver != Some(edl::Driver::Ready))) {
             return;
         }
+        self.updater.hold();
         let recovery = self.kernel_base.take();
         // Capture the exact item and release before starting the worker.
         let item = if n <= 1 {
@@ -891,6 +894,10 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        let (languages, lang) = (self.languages.clone(), self.language);
+        self.updater.leave(&|s| languages.translate(lang, s));
+    }
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         if std::env::args().any(|a| matches!(a.as_str(), "--preview" | "--ui-smoke")) {
             ctx.input_mut(|i| {
@@ -1090,6 +1097,9 @@ impl eframe::App for App {
                 }
             }
         }
+        if !inert && self.worker.is_none() {
+            self.updater.poll(ctx, &mut self.history);
+        }
         let audit = std::env::args().any(|a| a == "--layout-audit");
         self.workspace(ctx, &tr, lang);
         if self.language != lang {
@@ -1105,6 +1115,8 @@ impl eframe::App for App {
         {
             self.port_prompt = None;
         }
+        let idle = self.can_update(ctx);
+        self.updater.show(ctx, &tr, idle);
         if audit && self.scan.is_none() && self.feed.is_none() && ctx.cumulative_pass_nr() >= 9 {
             let mut checks = Vec::new();
             let screen = ctx.screen_rect();
@@ -1265,6 +1277,13 @@ fn localized_fonts(mut fonts: egui::FontDefinitions, lang: usize) -> egui::FontD
     fonts
 }
 fn main() -> Result<()> {
+    // The updater asks a staged program for its version before installing it.
+    if let Some(v) = std::env::args()
+        .nth(1)
+        .and_then(|v| v.strip_prefix("--version-check=").map(str::to_owned))
+    {
+        std::process::exit((v != env!("CARGO_PKG_VERSION")) as i32);
+    }
     if let Some(path) = std::env::args()
         .nth(1)
         .and_then(|v| v.strip_prefix("--check-manifest=").map(str::to_owned))
@@ -1492,12 +1511,22 @@ fn main() -> Result<()> {
                     }
                 }
             }
+            if std::env::args().any(|s| s == "--updated") {
+                history.push("UPDATE", concat!("업데이트 설치 완료 · v", env!("CARGO_PKG_VERSION")));
+            }
             let packages = if inert {
                 PathBuf::from(r".\packages")
             } else {
                 home().join("packages")
             };
             Ok(Box::new(App {
+                updater: if !inert {
+                    update::Updater::new()
+                } else if std::env::args().any(|s| s == "--preview-update") {
+                    update::Updater::preview()
+                } else {
+                    Default::default()
+                },
                 fonts,
                 force_warning: preview && std::env::args().any(|s| s == "--preview-force-warning"),
                 force_backup: false,
@@ -1577,6 +1606,7 @@ fn main() -> Result<()> {
             }))
         }),
     )?;
+    update::finish();
     Ok(())
 }
 

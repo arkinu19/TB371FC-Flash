@@ -104,7 +104,12 @@ pub(super) fn theme(ctx: &egui::Context) {
         widget.corner_radius = CornerRadius::same(5);
         widget.expansion = 0.;
     }
-    ctx.set_visuals(v);
+    // egui keeps one style per theme. Pin the dark one, or a light Windows theme
+    // selects its untouched light style and buttons turn white.
+    ctx.set_theme(egui::Theme::Dark);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_visuals_of(theme, v.clone());
+    }
 }
 fn area(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
@@ -233,6 +238,13 @@ fn icon(ui: &Ui, at: egui::Pos2, page: usize, c: Color32) {
     }
 }
 impl App {
+    /// Nothing is running and no other dialog is open.
+    pub(super) fn can_update(&self, ctx: &egui::Context) -> bool {
+        self.can_force49()
+            && !self.force_warning
+            && self.port_prompt.is_none()
+            && !stock_tab::transfer::running(ctx)
+    }
     pub(super) fn clear_consent(&mut self) {
         self.ack = false;
         self.kernel_base = None;
@@ -341,6 +353,17 @@ impl App {
             SOFT,
             false,
         );
+        if let Some((text, ready)) = self.updater.header(tr) {
+            let from = head.left() + s.pad + bw + 46.;
+            let driver = if s.small { 184. } else { 222. };
+            let to = head.right() - s.pad - 134. - driver - 8.;
+            let slot = area(from, head.center().y - s.row / 2., (to - from).min(210.), s.row);
+            if !ready {
+                line(ui, slot, text, s.body - 1., SOFT, false);
+            } else if sized_button(ui, slot, text, !readonly && self.can_update(ui.ctx()), true, Some(s.body - 1.)) {
+                self.updater.open();
+            }
+        }
         let mut bar = box_ui(
             ui,
             "languages",
@@ -693,5 +716,24 @@ impl App {
         );
         self.log_view.show(ui, rows, s, &self.history, lang, tr);
         transfer
+    }
+}
+
+#[test]
+fn dark_colors_survive_a_light_windows_theme() {
+    let ctx = egui::Context::default();
+    theme(&ctx);
+    for system in [egui::Theme::Light, egui::Theme::Dark, egui::Theme::Light] {
+        let input = egui::RawInput {
+            system_theme: Some(system),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            let v = &ctx.style().visuals;
+            assert!(v.dark_mode, "{system:?}");
+            assert_eq!(v.widgets.inactive.weak_bg_fill, TILE);
+            assert_eq!(v.widgets.inactive.bg_fill, TILE);
+            assert_eq!(v.override_text_color, Some(TEXT));
+        });
     }
 }
