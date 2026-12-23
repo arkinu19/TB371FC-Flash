@@ -416,7 +416,7 @@ fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control
         let work = tempfile::tempdir_in(firmware)?;
         installed_tools(work.path())?;
         if kind(p) == "edl_force49" {
-            force_transfer::validate(&firmware.join("image"), ctl)?;
+            force_transfer::validate(p, &firmware.join("image"), ctl)?;
         }
         if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0 || kind(p) == "edl_force49" {
             check_loader(p, work.path(), tx, ctl)?;
@@ -527,7 +527,7 @@ fn flash(
     thread::sleep(Duration::from_secs(2));
     if kind(p) == "edl_force49" {
         let mut cancelled = false;
-        let result = force_transfer::apply(&img, &target, tx, &dl.prewrite, || {
+        let result = force_transfer::apply(p, &img, &target, tx, &dl.prewrite, || {
             let answer = manual_port::confirm_write(prompts, &target, tx);
             cancelled = answer.is_err();
             answer
@@ -539,7 +539,7 @@ fn flash(
         result?;
         slot_mark::complete(&tools, &target, root, dir, tx)?;
         if let Some(id) = force_id {
-            return flash_session::verify_force_boot(&id, prompts, tx);
+            return flash_session::verify_force_boot(&id, force_transfer::release(p)?.digest, prompts, tx);
         }
         return Ok("R12 기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
     }

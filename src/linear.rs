@@ -489,7 +489,7 @@ impl App {
         let w = nav.width() - 2. * off;
         divider(ui, nav.left() + off, y, w);
         let start = y + off;
-        line(ui, area(nav.left() + off, start, w, s.row), "R12 + #49 EDL", s.body, ACCENT, true);
+        line(ui, area(nav.left() + off, start, w, s.row), "R12 EDL", s.body, ACCENT, true);
         let labels = force49::labels(lang);
         for (i, label) in [labels.backup, labels.root].into_iter().enumerate() {
             line(ui, area(nav.left() + off, start + (1. + i as f32) * s.row, w, s.row),

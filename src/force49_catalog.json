@@ -6,6 +6,31 @@
       "model": "TB371FC",
       "kind": "edl_force49",
       "root": "tb371fc-force49",
+      "file": "TB371FC_R12.2_Force60.zip",
+      "size": 6284263301,
+      "parts": [
+        "d403578cc02489a410a79708a305b550bbd0e6bc90ebdd0b1c473f7db6eaf410",
+        "809d0fd793bd586c2d398f6690fa127653cf182814ff2671c4a309d5a5ff3897",
+        "c7affde45f8da129459ebdcac68cd6651602ebb46d163bb637d6d15c56788f1d",
+        "d07d0ac02a4e9e5f55ebadeb7b36a9065cb49d47ff92ae6ba4f7bfd5fa78f82c",
+        "f75767c70992eed4990a7b017d52a0f7bf80dbb87acced843bb648f20ea547b6",
+        "d0d71bc5a758719e9ba590dc8c72be53db38edcda975f2a4e65897e98bb9e056"
+      ],
+      "title": "R12.2 + #60 · R5–R12 / Unknown · PC QA",
+      "titles": {
+        "ko": "R12.2 + #60 · 비루팅 · 실기 미검증",
+        "en": "R12.2 + #60 · Nonroot · Untested",
+        "ja": "R12.2 + #60 · 非ルート · 実機未検証",
+        "zh-CN": "R12.2 + #60 · 非 Root · 未实测",
+        "zh-TW": "R12.2 + #60 · 非 Root · 未實測",
+        "vi": "R12.2 + #60 · Không root · Chưa thử",
+        "ru": "R12.2 + #60 · Без root · Не проверено"
+      }
+    },
+    {
+      "model": "TB371FC",
+      "kind": "edl_force49",
+      "root": "tb371fc-force49",
       "file": "TB371FC_R12_078_Force49.zip",
       "size": 6243043607,
       "parts": [

@@ -190,26 +190,25 @@ impl Plan {
     }
 }
 
-fn force_booted(id: &str) -> bool {
-    const DIGEST: &str = "fa0413cc2560e98348b7ca1d9d4b974f8b39b7f6ac0d5b6a78ed6ecd64ccbd62";
+fn force_booted(id: &str, digest: &str) -> bool {
     require_adb().ok().as_deref() == Some(id) &&
         [("sys.boot_completed","1"), ("ro.boot.slot_suffix","_a"),
-         ("ro.boot.vbmeta.digest",DIGEST)].iter().all(|(key,val)|
+         ("ro.boot.vbmeta.digest",digest)].iter().all(|(key,val)|
             adb(&["-s",id,"shell","getprop",key]).ok().as_deref() == Some(*val))
 }
 
-pub fn verify_force_boot(id:&str, prompts:&Sender<manual_port::Prompt>, tx:&Tx) -> Result<String> {
+pub fn verify_force_boot(id:&str, digest:&str, prompts:&Sender<manual_port::Prompt>, tx:&Tx) -> Result<String> {
     note(tx,0.99,"R12 부팅 확인 중");
     let until = std::time::Instant::now() + Duration::from_secs(180);
     while std::time::Instant::now() < until {
         thread::sleep(Duration::from_secs(5));
-        if !force_booted(id) { continue; }
+        if !force_booted(id, digest) { continue; }
         note(tx,0.99,"R12 부팅 확인 완료");
         if !manual_port::offer_cleanup(prompts) {
             return Ok("R12 부팅 확인 완료".into());
         }
         let shell = |s:&str| adb(&["-s",id,"shell",s]);
-        if !force_booted(id) || shell("am get-current-user")? != "0"
+        if !force_booted(id, digest) || shell("am get-current-user")? != "0"
             || shell("cmd user is-user-unlocked")? != "true"
             || shell("ls -A /sdcard/OTA")?.to_ascii_lowercase().lines()
                 .any(|s| s.ends_with(".zip") || s == "rollback") {

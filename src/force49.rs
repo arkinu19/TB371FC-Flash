@@ -58,7 +58,7 @@ impl App {
         let result = egui::Modal::new(egui::Id::new("force49-warning")).show(ctx, |ui| {
             ui.set_width(480.);
             ui.spacing_mut().item_spacing.y = 10.;
-            ui.heading(format!("R12 + #49 EDL · {}", text.title));
+            ui.heading(format!("R12 EDL · {}", text.title));
             ui.colored_label(
                 Color32::from_rgb(255, 148, 137),
                 RichText::new(text.risk).strong(),

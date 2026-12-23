@@ -31,7 +31,7 @@ impl Prompt {
             } else if self.force_write {
                 ui.heading(tr("강제 업데이트 기록 확인"));
                 ui.label(tr("원본 파티션은 자동 백업되지 않습니다."));
-                ui.colored_label(Color32::from_rgb(255,199,132),tr("실기 미검증 · 시스템 손상과 데이터 손실 위험이 있습니다. 백업 후 진행하세요. 비루팅 #49로 변경됩니다."));
+                ui.colored_label(Color32::from_rgb(255,199,132),tr("실기 미검증 · 시스템 손상과 데이터 손실 위험이 있습니다. 백업 후 진행하세요. 비루팅 커널로 변경됩니다."));
             } else {
                 ui.heading(format!("{} · {}",tr(TITLE),self.port));
                 ui.colored_label(Color32::from_rgb(255,199,132),tr("수동 9008에서는 모델을 자동 확인할 수 없습니다. 다른 기기를 분리하고 TB371FC인지 확인하세요."));
