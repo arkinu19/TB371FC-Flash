@@ -10,14 +10,24 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
-![Xem trước thẻ Flash](flash.vi.png)
+## Mới trong v2.0: màn hình hướng dẫn và sao lưu toàn bộ máy
+
+- Chọn việc cần làm ở màn hình đầu tiên. Ứng dụng sẽ lần lượt hướng dẫn tải tệp, kết nối, xác nhận và cài đặt. Cách kết nối 9008 được minh họa bằng hình.
+- **Sao lưu và khôi phục toàn bộ máy** lưu toàn bộ bộ nhớ vào PC dưới dạng ảnh theo từng sector, gồm hệ thống, ứng dụng, cài đặt và tài khoản. Phần trống không được lưu, nên PC cần khoảng dung lượng dữ liệu người dùng cộng 10–20 GiB và ít nhất 24 GiB trống khi bắt đầu. Dữ liệu đã xóa còn sót lại có thể làm bản sao lớn hơn. Trên ổ exFAT hoặc FAT32, hoặc khi chép thư mục sang nơi khác, bản sao có thể chiếm kích thước đầy đủ (khoảng 119 GiB với bản 128GB).
+- **Sao lưu One UI → cài lại One UI → khôi phục One UI đã được xác nhận trên máy thật.** Sau khi khôi phục có thể phải đăng nhập lại tài khoản Samsung hoặc Google. Về lý thuyết cũng sao lưu và khôi phục được ZUI, nhưng chưa được thử nên hãy thận trọng. Hãy chép riêng các tệp quan trọng. Chỉ khôi phục được vào đúng máy đã sao lưu. Nếu sau khi sao lưu bạn đã đặt lại máy, cập nhật hệ thống hoặc đổi trạng thái khóa bootloader, dữ liệu có thể không mở được và phải đặt lại máy.
+- Thư mục sao lưu chứa thông tin cá nhân, hãy cất ở nơi an toàn. Khi khôi phục, ứng dụng không ghi vào vùng thông tin riêng của máy, khóa bảo mật, trạng thái khóa, firmware khởi động và bảng phân vùng.
+- Trước khi khôi phục, ứng dụng so số sê-ri lưu trong máy với bản sao lưu và dừng nếu khác hoặc không đọc được. Nếu gói cài đặt định ghi vào vùng chứa khóa bảo mật hoặc thông tin riêng như `persist`, ứng dụng dừng trước khi ghi.
+- Nút trình điều khiển 9008 ở phía trên cho biết trình điều khiển đã được cài hay chưa và cho phép cài ngay. Tốc độ USB của máy đang kết nối cũng được hiển thị.
+- Các gói không có tệp trên GitHub lẫn trên PC sẽ không còn trong danh sách. Từ bản 2.0, Kernel Maker không còn nằm trong ZIP cho Windows.
+
+![Màn hình đầu tiên](flash.vi.png)
 
 ## Bắt đầu
 
 1. Tải **TB371FC-Flash-Windows-x64.zip** từ trang [bản phát hành](https://github.com/arkinu19/TB371FC-Flash/releases/latest) và giải nén vào một thư mục mới mà bạn có quyền ghi.
-2. Giữ hai thư mục `tools` và `driver` cạnh tệp thực thi rồi chạy `TB371FC-Flash.exe`. Nếu chưa có trình điều khiển 9008, hãy bấm nút cài đặt ở đầu cửa sổ và chấp nhận yêu cầu cấp quyền quản trị của Windows.
-3. Trong thẻ **Flash**, kiểm tra gói phù hợp với thiết bị đang kết nối và các điều kiện cài đặt. Bạn có thể tải tệp và kiểm tra SHA-256 trước khi cài đặt. Mục nào không có tệp trên GitHub sẽ cần tệp ZIP hoặc các phần tệp tương ứng có sẵn trên máy.
-4. Khi cài đặt, hãy đọc hướng dẫn, lưu ý khả năng dữ liệu bị xóa và nhập `TB371FC`. Giữ nguyên cổng USB khi chuyển từ ADB. Nếu kết nối ở chế độ 9008 thủ công, bạn cần xác nhận cổng COM được phát hiện trong vòng 30 giây.
+2. Giữ các thư mục `profiles`, `tools` và `driver` cạnh `TB371FC-Flash.exe` rồi chạy ứng dụng. Nếu thiếu driver 9008, hãy cài ở bước kết nối hoặc trong **Cài đặt** và chấp nhận yêu cầu quyền quản trị của Windows.
+3. Chọn việc cần làm ở màn hình đầu tiên rồi chọn gói phù hợp với máy. Có thể tải và kiểm tra SHA-256 trước khi kết nối máy. Nếu GitHub không có tệp, cần có ZIP cục bộ khớp hoặc đủ các phần đã chia.
+4. Kết nối máy và đánh dấu mọi mục xác nhận để bật nút bắt đầu. Khi tự kết nối 9008, hãy làm theo hình và xác nhận cổng COM tìm thấy đúng là máy của bạn.
 5. Trong khi ghi, không rút cáp USB hoặc buộc ứng dụng thoát. Sau khi hoàn tất, kiểm tra xem máy tính bảng có khởi động được không. Nếu kết quả chưa rõ, hãy xem `flash-*.log` trong thư mục lưu trước khi thử lại.
 
 ### Kết nối và truyền dữ liệu

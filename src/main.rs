@@ -1,10 +1,12 @@
 #![windows_subsystem = "windows"]
+mod backup;
 mod base_hint;
 mod diagnostics;
 mod download;
 mod edl;
 mod flash_session;
 mod force49;
+mod guard;
 mod force_layout;
 mod force_transfer;
 mod force_catalog;
@@ -13,6 +15,7 @@ mod kernel_family;
 mod kernel_signature;
 mod kota_feed;
 mod manual_port;
+mod workspace;
 mod monitor;
 mod ota_edl;
 mod prepared;
@@ -22,6 +25,7 @@ mod sn;
 mod transfer_watch;
 mod update;
 mod usb_location;
+mod usb_speed;
 use edl::ports;
 mod linear;
 mod releases;
@@ -313,6 +317,7 @@ fn prepare(
     if p["_local_test"] == true && count > 3 * program.split(',').count() + 12 {
         return Err("Unexpected test package entries".into());
     }
+    let mut hashes = prepared::Hashes::new();
     for j in 0..count {
         let mut f = z.by_index(j)?;
         let rel = f.enclosed_name().ok_or("잘못된 ZIP 경로")?;
@@ -353,7 +358,8 @@ fn prepare(
                 return Err("Test image length mismatch".into());
             }
         } else {
-            io::copy(&mut f, &mut File::create_new(target)?)?;
+            let sum = prepared::copy(&mut f, &mut File::create_new(&target)?)?;
+            hashes.insert(name.to_owned(), sum);
         }
     }
     for name in program.split(',') {
@@ -373,7 +379,7 @@ fn prepare(
         diagnostics::event("stage=verify_delta");
         delta::validate(&root.join("image"))?;
     }
-    if prepared::save(p, dest).is_ok() {
+    if prepared::save(p, dest, &hashes).is_ok() {
         let _ = stage.keep();
         Ok((None, root))
     } else {
@@ -412,9 +418,10 @@ fn firehose_args(p: &Value, port: &str, img: &Path, program: &str) -> Vec<String
 // Keep loader arguments short even when the cache is under a long Unicode path.
 // Disposable cwd is a sibling of image, so logs never affect the cache receipt.
 const IMAGE_PATH: &str = r"..\image";
-fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control) -> Result<tempfile::TempDir> {
+fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control) -> Result<workspace::Workspace> {
     ctl.run(prewrite::Phase::Check, || {
-        let work = tempfile::tempdir_in(firmware)?;
+        guard::package(&firmware.join("image"))?;
+        let work = workspace::Workspace::new(firmware)?;
         installed_tools(work.path())?;
         if kind(p) == "edl_force49" {
             force_transfer::validate(p, &firmware.join("image"), ctl)?;
@@ -476,6 +483,7 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
     Ok(())
 }
 
+const CHANGED_FILES: &str = "압축 해제 파일이 변경되어 쓰기를 중단했습니다.";
 fn flash(
     p: &Value,
     dir: &Path,
@@ -503,17 +511,19 @@ fn flash(
         diagnostics::event("stage=verify_delta");
         delta::validate(&img)?;
     }
-    let manual = !matches!(session, flash_session::Plan::Automatic(..));
+    // Looking inside changed files takes time, so do it before 9008.
+    if temporary.is_none() && !prepared::valid(p, &firmware) {
+        return Err(CHANGED_FILES.into());
+    }
     diagnostics::event("stage=connect");
     let force_id = match &session {
         flash_session::Plan::Automatic(id, _) if kind(p) == "edl_force49" => Some(id.clone()),
         _ => None,
     };
     let (target, mut program, late) = session.connect(p, tx, recovery, &dl.prewrite)?;
-    if manual || late {
-        diagnostics::event("stage=manual_9008_confirmation");
-        manual_port::confirm(prompts, &target, tx)?;
-    }
+    // Nobody is asked again here: "one TB371FC only" was ticked before the start,
+    // more than one 9008 device stops, and the same device is checked below.
+    diagnostics::event(&format!("late_9008={late}"));
     let port = format!(r"\\.\{}", target.port);
     flash_session::before_transfer(&target)?;
     let loader = Path::new("tools").join(LOADER);
@@ -526,70 +536,118 @@ fn flash(
         tx, &dl.prewrite,
     )?;
     thread::sleep(Duration::from_secs(2));
-    if kind(p) == "edl_force49" {
-        let mut cancelled = false;
-        let result = force_transfer::apply(p, &img, &target, tx, &dl.prewrite, || {
-            let answer = manual_port::confirm_write(prompts, &target, tx);
-            cancelled = answer.is_err();
-            answer
-        });
-        if cancelled {
-            slot_mark::reset(&tools, &target, root)?;
-            return Err("강제 업데이트 취소 · 기록하지 않았습니다.".into());
+    let transfer = || -> Result<String> {
+        if kind(p) == "edl_force49" {
+            let mut cancelled = false;
+            let result = force_transfer::apply(p, &img, &target, tx, &dl.prewrite, || {
+                let answer = manual_port::confirm_write(prompts, &target, tx);
+                cancelled = answer.is_err();
+                answer
+            });
+            if cancelled {
+                return Err("강제 업데이트 취소 · 기록하지 않았습니다.".into());
+            }
+            result?;
+            slot_mark::complete(&tools, &target, root, dir, tx)?;
+            if let Some(id) = force_id {
+                return flash_session::verify_force_boot(&id, force_transfer::release(p)?.digest, prompts, tx);
+            }
+            return Ok("R12 기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
         }
-        result?;
+        if kind(p) == "edl_delta" {
+            flash_session::before_transfer(&target)?;
+            diagnostics::event("stage=delta_base_check");
+            let base = dl.prewrite.run(prewrite::Phase::Read, || {
+                delta::read(&tools, &port, tx, false, Some(&dl.prewrite))
+            })?;
+            program = delta::select(&img, &base)?;
+            note(tx, 0.09, format!("EDL · {program}"));
+        }
+        let mut fh = cmd(tools.join("fh_loader.exe"));
+        fh.current_dir(root)
+            .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &program));
+        if kind(p) == "kernel_edl" {
+            if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
+                return Err("Invalid kernel XML".into());
+            }
+            diagnostics::event("stage=verify_kernel");
+            kernel_edl::verify_images(p, &img)?;
+            flash_session::before_transfer(&target)?;
+            dl.prewrite.run(prewrite::Phase::Read, || {
+                kernel_family::check(p, &program, &tools, &port, tx, Some(&dl.prewrite))
+            })?;
+        }
+        if temporary.is_none() && !prepared::valid(p, &firmware) {
+            return Err(CHANGED_FILES.into());
+        }
+        diagnostics::event("stage=guard");
+        guard::programs(&img, &program)?;
+        flash_session::before_transfer(&target)?;
+        note(tx, 0.1, "파티션 쓰기 중 · USB 연결을 유지하세요.");
+        let log = dir.join(format!(
+            "flash-{}.log",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        diagnostics::event("stage=partition_write");
+        transfer_watch::write(&mut fh, &log, tx)?;
+        if kind(p) == "edl_delta" {
+            flash_session::before_transfer(&target)?;
+            diagnostics::event("stage=verify_written_delta");
+            delta::verify_after(&img, &delta::read(&tools, &port, tx, true, None)?)?;
+        }
         slot_mark::complete(&tools, &target, root, dir, tx)?;
-        if let Some(id) = force_id {
-            return flash_session::verify_force_boot(&id, force_transfer::release(p)?.digest, prompts, tx);
-        }
-        return Ok("R12 기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
+        Ok(format!(
+            "EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그 {}",
+            log.display()
+        ))
+    };
+    let result = transfer();
+    if result.is_err() && put_back(kind(p), &diagnostics::seen(), dl.prewrite.cancelled()) {
+        let _ = slot_mark::reset(&tools, &target, root);
     }
-    if kind(p) == "edl_delta" {
-        flash_session::before_transfer(&target)?;
-        diagnostics::event("stage=delta_base_check");
-        let base = dl.prewrite.run(prewrite::Phase::Read, || {
-            delta::read(&tools, &port, tx, false, Some(&dl.prewrite))
-        })?;
-        program = delta::select(&img, &base)?;
-        note(tx, 0.09, format!("EDL · {program}"));
+    result
+}
+/// What the Windows driver tool answered. Whether the driver is there now decides.
+fn driver_result(code: Option<i32>, now: edl::Driver) -> Result<String> {
+    match code {
+        // 259: added, but no 9008 tablet is connected, or it already uses this
+        // driver. 1641 and 3010: added, and Windows wants a restart.
+        Some(0 | 259 | 1641 | 3010) if now == edl::Driver::Ready => Ok(now.message().into()),
+        Some(0 | 259 | 1641 | 3010) => Err(now.message().into()),
+        Some(1223) => Err("9008 드라이버 설치를 취소했거나 관리자 권한을 받지 못했습니다.".into()),
+        code => Err(format!("9008 드라이버 설치 실패 ({})", code.unwrap_or(-1)).into()),
     }
-    let mut fh = cmd(tools.join("fh_loader.exe"));
-    fh.current_dir(root)
-        .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &program));
-    if kind(p) == "kernel_edl" {
-        if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
-            return Err("Invalid kernel XML".into());
-        }
-        diagnostics::event("stage=verify_kernel");
-        kernel_edl::verify_images(p, &img)?;
-        flash_session::before_transfer(&target)?;
-        dl.prewrite.run(prewrite::Phase::Read, || {
-            kernel_family::check(p, &program, &tools, &port, tx, Some(&dl.prewrite))
-        })?;
+}
+#[test]
+fn a_driver_added_without_a_tablet_is_installed() {
+    use edl::Driver::*;
+    for code in [0, 259, 1641, 3010] {
+        assert!(driver_result(Some(code), Ready).is_ok(), "{code}");
+        assert!(driver_result(Some(code), Missing).is_err(), "{code}");
     }
-    if temporary.is_none() && !prepared::valid(p, &firmware) {
-        return Err("압축 해제 파일이 변경되어 쓰기를 중단했습니다.".into());
+    for code in [Some(1223), Some(5), None] {
+        assert!(driver_result(code, Ready).is_err());
     }
-    flash_session::before_transfer(&target)?;
-    note(tx, 0.1, "파티션 쓰기 중 · USB 연결을 유지하세요.");
-    let log = dir.join(format!(
-        "flash-{}.log",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos()
-    ));
-    diagnostics::event("stage=partition_write");
-    transfer_watch::write(&mut fh, &log, tx)?;
-    if kind(p) == "edl_delta" {
-        flash_session::before_transfer(&target)?;
-        diagnostics::event("stage=verify_written_delta");
-        delta::verify_after(&img, &delta::read(&tools, &port, tx, true, None)?)?;
+}
+/// Whether a job that failed on 9008 should restart the tablet. Without that the
+/// loader would stay and the next try could not send it again.
+fn put_back(kind: &str, seen: &[String], cancelled: bool) -> bool {
+    let wrote = seen.iter().any(|s| s == "stage=partition_write");
+    // A stopped read may leave the loader busy. The kernel check reads 64 KiB.
+    !wrote && (!cancelled || kind == "kernel_edl")
+}
+#[test]
+fn only_an_untouched_tablet_is_restarted_after_a_failure() {
+    let seen = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
+    let before = seen(&["stage=sahara", "stage=delta_base_check"]);
+    let after = seen(&["stage=sahara", "stage=partition_write"]);
+    assert!(put_back("edl_delta", &before, false) && !put_back("edl_delta", &before, true));
+    assert!(put_back("kernel_edl", &before, true));
+    for kind in ["edl_delta", "kernel_edl", "edl_force49", "oneui_full"] {
+        assert!(!put_back(kind, &after, false) && !put_back(kind, &after, true));
     }
-    slot_mark::complete(&tools, &target, root, dir, tx)?;
-    Ok(format!(
-        "EDL 전송 완료 · 재부팅 후 기기에서 확인하세요. 로그 {}",
-        log.display()
-    ))
 }
 fn task(
     action: usize,
@@ -664,11 +722,8 @@ fn task(
         4 => relock(),
         5 => Err("sn.img required".into()), // Cannot dispatch unlock through a generic task.
         6 => {
-            run(ps().env("TB_DRIVER",home().join("driver/qcser.inf")).arg(r#"$ErrorActionPreference='Stop';$p=Start-Process -FilePath "$env:SystemRoot\System32\pnputil.exe" -ArgumentList ('/add-driver "' + $env:TB_DRIVER + '" /install') -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"#))?;
-            match edl::scan(true).1 {
-                edl::Driver::Ready => Ok(edl::Driver::Ready.message().into()),
-                driver => Err(driver.message().into()),
-            }
+            let tool = ps().env("TB_DRIVER",home().join("driver/qcser.inf")).arg(r#"$ErrorActionPreference='Stop';try{$p=Start-Process -FilePath "$env:SystemRoot\System32\pnputil.exe" -ArgumentList ('/add-driver "' + $env:TB_DRIVER + '" /install') -Verb RunAs -WindowStyle Hidden -Wait -PassThru}catch{exit 1223}; exit $p.ExitCode"#).output()?;
+            driver_result(tool.status.code(), edl::scan(true).1)
         }
         _ => Err("Unsupported action".into()),
     }
@@ -711,6 +766,11 @@ impl Languages {
         value
     }
 }
+/// The same line with other amounts, such as "Reading 1.2 GiB / 118.5 GiB" or "Writing 12.5%".
+fn same_amount(a: &str, b: &str) -> bool {
+    let words = |s: &str| s.replace(|c: char| c.is_ascii_digit() || c == '.', "");
+    (a.contains(" GiB / ") || a.ends_with('%')) && words(a) == words(b)
+}
 struct History {
     dropped: u64,
     start: std::time::Instant,
@@ -726,6 +786,12 @@ impl History {
     }
     fn push(&mut self, area: &str, msg: &str) {
         let t = self.start.elapsed().as_secs();
+        // A running amount keeps one line, so it cannot push the rest out.
+        let new = format!("{area}  ·  {msg}");
+        let last = self.lines.back().and_then(|l| l.split_once("]  "));
+        if last.is_some_and(|(_, old)| same_amount(old, &new)) {
+            self.lines.pop_back();
+        }
         if self.lines.len() >= 500 {
             self.lines.pop_front();
             self.dropped = self.dropped.wrapping_add(1);
@@ -742,7 +808,6 @@ impl History {
 struct App {
     updater: update::Updater,
     force_warning: bool,
-    force_backup: bool,
     force_list: bool,
     port_prompts: Option<Receiver<manual_port::Prompt>>,
     port_prompt: Option<manual_port::Prompt>,
@@ -750,23 +815,20 @@ struct App {
     sn: sn::Selection,
     link: Option<Receiver<sn::Link>>,
     review: bool,
-    filter: usize,
     scan: Option<Receiver<monitor::Snapshot>>,
     scan_due: std::time::Instant,
     scan_paused: bool,
     manual_scan: bool,
     driver: Option<edl::Driver>,
     state: Option<monitor::State>,
+    usb: Option<usb_speed::Link>,
     feed: Option<Receiver<Option<releases::Feed>>>,
-    test_dir: String,
-    test_items: Vec<Value>,
-    test_error: String,
     items: Vec<Value>,
     catalog_page: usize,
     refresh_due: std::time::Instant,
     remote: Option<releases::Releases>,
     history: History,
-    log_view: linear::LogViewer,
+    flow: linear::Flow,
     languages: std::sync::Arc<Languages>,
     fonts: egui::FontDefinitions,
     language: usize,
@@ -785,6 +847,11 @@ struct App {
 }
 impl App {
     fn start(&mut self, n: usize) {
+        #[cfg(test)]
+        if n < 9 {
+            linear::STARTED.with_borrow_mut(|v| v.push(n.to_string()));
+            return;
+        }
         if self.worker.is_some()
             || std::env::args().any(|a| matches!(a.as_str(), "--preview" | "--ui-smoke"))
         {
@@ -797,12 +864,7 @@ impl App {
         let recovery = self.kernel_base.take();
         // Capture the exact item and release before starting the worker.
         let item = if n <= 1 {
-            let Some(p) = (if self.filter == 3 {
-                &self.test_items
-            } else {
-                &self.items
-            })
-            .get(self.pick) else {
+            let Some(p) = self.items.get(self.pick) else {
                 return;
             };
             if (kind(p) == "edl_force49") != self.force_list || self.force_warning {
@@ -861,14 +923,9 @@ impl App {
         if self.scan_paused {
             self.scan = None;
         }
-        let dir = PathBuf::from(if n <= 1 && self.filter == 3 {
-            &self.test_dir
-        } else {
-            &self.dir
-        });
+        let dir = PathBuf::from(&self.dir);
         let tag = item
             .as_ref()
-            .filter(|p| p["_local_test"] != true)
             .and_then(|p| self.remote.as_ref()?.get(p["file"].as_str()?).cloned());
         let dl = download::Job::new(tag);
         self.download = dl.clone();
@@ -924,6 +981,7 @@ impl eframe::App for App {
                             },
                             &s,
                         );
+                        self.flow.hear(&s);
                         self.status = s;
                         self.progress = n
                     }
@@ -1023,19 +1081,17 @@ impl eframe::App for App {
                         let changed =
                             self.items != feed.items || self.remote.as_ref() != Some(&feed.tags);
                         if changed {
-                            if self.filter != 3 {
-                                let prior = self.items.get(self.pick).and_then(|p| {
-                                    feed.items
-                                        .iter()
-                                        .position(|candidate| candidate["file"] == p["file"])
-                                });
-                                self.pick = prior.unwrap_or(0);
-                                if prior.is_none() {
-                                    self.catalog_page = 0;
-                                }
-                                if matches!(self.tab, 0 | 3) {
-                                    self.clear_consent();
-                                }
+                            let prior = self.items.get(self.pick).and_then(|p| {
+                                feed.items
+                                    .iter()
+                                    .position(|candidate| candidate["file"] == p["file"])
+                            });
+                            self.pick = prior.unwrap_or(0);
+                            if prior.is_none() {
+                                self.catalog_page = 0;
+                            }
+                            if matches!(self.tab, 0 | 3) {
+                                self.clear_consent();
                             }
                             self.history.push(
                                 "GitHub",
@@ -1063,10 +1119,15 @@ impl eframe::App for App {
                         devices,
                         driver,
                         manual,
+                        usb,
                     }) => {
                         let result = sn::display_devices(devices, self.language);
                         let old = if manual { None } else { self.state.as_ref() };
                         monitor::log_changes(&mut self.history, old, &result);
+                        if let Some(link) = usb.filter(|_| manual || self.usb != usb) {
+                            self.history.push("USB", &self.usb_words(link));
+                        }
+                        self.usb = usb;
                         if manual {
                             self.manual_scan = false;
                         }
@@ -1081,6 +1142,7 @@ impl eframe::App for App {
                         self.scan = None;
                         self.manual_scan = false;
                         self.state = None;
+                        self.usb = None;
                         self.driver = Some(edl::Driver::Unknown);
                     }
                     Err(mpsc::TryRecvError::Empty) => {}
@@ -1101,6 +1163,7 @@ impl eframe::App for App {
             self.updater.poll(ctx, &mut self.history);
         }
         let audit = std::env::args().any(|a| a == "--layout-audit");
+        Self::fit_window(ctx);
         self.workspace(ctx, &tr, lang);
         if self.language != lang {
             ctx.set_fonts(localized_fonts(self.fonts.clone(), self.language));
@@ -1276,6 +1339,43 @@ fn localized_fonts(mut fonts: egui::FontDefinitions, lang: usize) -> egui::FontD
     }
     fonts
 }
+fn load_fonts() -> Result<egui::FontDefinitions> {
+    let mut fonts = egui::FontDefinitions::default();
+    for name in ["YuGothM.ttc", "msyh.ttc", "msjh.ttc", "segoeui.ttf"] {
+        if let Ok(bytes) = fs::read(Path::new(r"C:\Windows\Fonts").join(name)) {
+            let mut font = egui::FontData::from_owned(bytes);
+            if name == "YuGothM.ttc" {
+                // It only fills in what Malgun Gothic lacks. Its ascent is lower, which
+                // would put those characters above the others in the same word.
+                font.tweak.y_offset_factor = 0.21;
+            }
+            fonts.font_data.insert(name.into(), font.into());
+            for family in fonts.families.values_mut() {
+                family.push(name.into());
+            }
+        }
+    }
+    let data = fs::read(r"C:\Windows\Fonts\malgun.ttf")
+        .or_else(|_| fs::read(r"C:\Windows\Fonts\segoeui.ttf"))?;
+    fonts
+        .font_data
+        .insert("ko".into(), egui::FontData::from_owned(data).into());
+    for f in fonts.families.values_mut() {
+        f.insert(0, "ko".into());
+    }
+    let mut heading = fonts.families[&egui::FontFamily::Proportional].clone();
+    if let Ok(data) = fs::read(r"C:\Windows\Fonts\malgunbd.ttf") {
+        fonts.font_data.insert(
+            "malgun-bold".into(),
+            egui::FontData::from_owned(data).into(),
+        );
+        heading.insert(0, "malgun-bold".into());
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("heading".into()), heading);
+    Ok(fonts)
+}
 fn main() -> Result<()> {
     // The updater asks a staged program for its version before installing it.
     if let Some(v) = std::env::args()
@@ -1391,17 +1491,6 @@ fn main() -> Result<()> {
     });
     let preview = std::env::args().any(|s| s == "--preview");
     let inert = preview || std::env::args().any(|s| s == "--ui-smoke");
-    // Kernel Maker can open a package, never confirm an operation.
-    let test_preview = std::env::args().find_map(|arg| {
-        let prefix = if inert {
-            "--preview-test-dir="
-        } else {
-            "--test-dir="
-        };
-        arg.strip_prefix(prefix)
-            .filter(|s| Path::new(s).is_absolute() && !s.starts_with(r"\\"))
-            .map(str::to_owned)
-    });
     let preview_items = if inert {
         std::env::args()
             .find_map(|a| a.strip_prefix("--preview-catalog=").map(str::to_owned))
@@ -1437,50 +1526,23 @@ fn main() -> Result<()> {
         language
     };
     let size = if preview && std::env::args().any(|s| s == "--preview-min") {
-        [800., 424.]
+        linear::SMALLEST
+    } else if preview && std::env::args().any(|s| s == "--preview-max") {
+        [1800., 960.]
     } else {
-        [1060., 670.]
+        linear::DESIGN
     };
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(size)
-            .with_min_inner_size([800., 424.]),
+            .with_min_inner_size(linear::SMALLEST),
         ..Default::default()
     };
     eframe::run_native(
         "TB371FC Flash",
         opts,
         Box::new(|cc| {
-            let mut fonts = egui::FontDefinitions::default();
-            for name in ["YuGothM.ttc", "msyh.ttc", "msjh.ttc", "segoeui.ttf"] {
-                if let Ok(bytes) = fs::read(Path::new(r"C:\Windows\Fonts").join(name)) {
-                    fonts
-                        .font_data
-                        .insert(name.into(), egui::FontData::from_owned(bytes).into());
-                    for family in fonts.families.values_mut() {
-                        family.push(name.into());
-                    }
-                }
-            }
-            let data = fs::read(r"C:\Windows\Fonts\malgun.ttf")
-                .or_else(|_| fs::read(r"C:\Windows\Fonts\segoeui.ttf"))?;
-            fonts
-                .font_data
-                .insert("ko".into(), egui::FontData::from_owned(data).into());
-            for f in fonts.families.values_mut() {
-                f.insert(0, "ko".into());
-            }
-            let mut heading = fonts.families[&egui::FontFamily::Proportional].clone();
-            if let Ok(data) = fs::read(r"C:\Windows\Fonts\malgunbd.ttf") {
-                fonts.font_data.insert(
-                    "malgun-bold".into(),
-                    egui::FontData::from_owned(data).into(),
-                );
-                heading.insert(0, "malgun-bold".into());
-            }
-            fonts
-                .families
-                .insert(egui::FontFamily::Name("heading".into()), heading);
+            let fonts = load_fonts().map_err(|e| e.to_string())?;
             cc.egui_ctx
                 .set_fonts(localized_fonts(fonts.clone(), language));
             linear::theme(&cc.egui_ctx);
@@ -1529,7 +1591,6 @@ fn main() -> Result<()> {
                 },
                 fonts,
                 force_warning: preview && std::env::args().any(|s| s == "--preview-force-warning"),
-                force_backup: false,
                 force_list: preview && std::env::args().any(|s| s == "--preview-category=4"),
                 port_prompts: None,
                 port_prompt: (preview && std::env::args().any(|s| s == "--preview-port"))
@@ -1543,10 +1604,10 @@ fn main() -> Result<()> {
                 sn: Default::default(),
                 link: None,
                 review: preview && std::env::args().any(|s| s == "--preview-dialog"),
-                filter: if test_preview.is_some() { 3 } else { 0 },
                 scan: None,
                 scan_due: std::time::Instant::now(),
                 scan_paused: false,
+                usb: None,
                 manual_scan: false,
                 driver: preview_driver,
                 state: inert.then(|| {
@@ -1566,17 +1627,11 @@ fn main() -> Result<()> {
                 } else {
                     0
                 },
-                test_items: test_preview
-                    .as_ref()
-                    .and_then(|dir| releases::test_catalog(Path::new(dir)).ok())
-                    .unwrap_or_default(),
-                test_dir: test_preview.unwrap_or_default(),
-                test_error: String::new(),
                 items: preview_items,
                 refresh_due: std::time::Instant::now() + releases::PERIOD,
                 remote: None,
                 history,
-                log_view: Default::default(),
+                flow: Default::default(),
                 languages,
                 language,
                 automatic,
@@ -1730,13 +1785,52 @@ mod tests {
         }
         // Exercise the protected receipt and metadata checks only, with a
         // small local fixture; this deliberately does not claim ZIP verification.
-        prepared::save(&p, &stage).unwrap();
+        prepared::save(&p, &stage, &Default::default()).unwrap();
         assert_eq!(prepared::find(&p, dir.path()), Some(root.clone()));
         let mut other = p.clone();
         other["parts"][0] = serde_json::json!("0".repeat(64));
         assert!(!prepared::valid(&other, &root));
         fs::write(img.join("patch0.xml"), "<data changed='yes'/>").unwrap();
         assert!(prepared::find(&p, dir.path()).is_none());
+    }
+    /// What stopped a real install: Windows moved the change time of files that
+    /// were still exactly what had been extracted.
+    #[test]
+    fn prepared_files_with_moved_times_are_used_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = r10_release_fixture();
+        let stage = dir.path().join("prepared-TB371FC_OneUI9.0_R10_EDL_Full.zip-test");
+        let root = stage.join("tb371fc-edl-r10");
+        let img = root.join("image");
+        fs::create_dir_all(&img).unwrap();
+        for name in kernel_edl::programs(&p).split(',') {
+            fs::write(img.join(name), "<data/>").unwrap();
+        }
+        let file = img.join("tz.mbn");
+        fs::write(&file, b"good").unwrap();
+        prepared::save(&p, &stage, &Default::default()).unwrap();
+        let touch = |data: &[u8]| {
+            let time = fs::metadata(&file).unwrap().modified().unwrap();
+            thread::sleep(Duration::from_millis(30));
+            fs::write(&file, data).unwrap();
+            let f = File::options().write(true).open(&file).unwrap();
+            f.set_modified(time).unwrap();
+        };
+        let receipt = || fs::read(stage.join("ready.dpapi")).unwrap();
+        let old = receipt();
+        touch(b"good");
+        assert_eq!(prepared::find(&p, dir.path()), Some(root.clone()));
+        // The new times are kept, so the next look is quick again.
+        let new = receipt();
+        assert_ne!(old, new);
+        assert!(prepared::valid(&p, &root) && receipt() == new);
+        // Other contents of the same size and date are still found out.
+        touch(b"evil");
+        assert!(!prepared::valid(&p, &root));
+        touch(b"good");
+        assert!(prepared::valid(&p, &root));
+        fs::write(img.join("extra.bin"), b"x").unwrap();
+        assert!(!prepared::valid(&p, &root));
     }
     #[test]
     fn join_and_reject_corrupt_part() {
@@ -1806,6 +1900,31 @@ mod tests {
         fs::remove_file(repaired.join("image/rawprogram_ksu.xml")).unwrap();
         assert!(prepared::find(&item, dir.path()).is_none());
     }
+    /// Extracts a whole downloaded package twice, as two installs would.
+    #[test]
+    #[ignore = "requires TB371FC_QA_PACKAGE, a downloaded full package ZIP; prepares files only"]
+    fn a_real_package_is_extracted_once() {
+        let zip = PathBuf::from(std::env::var_os("TB371FC_QA_PACKAGE").unwrap());
+        let name = zip.file_name().unwrap().to_str().unwrap();
+        let feed = releases::fetch().unwrap();
+        let p = feed.items.into_iter().find(|p| p["file"] == name).unwrap();
+        // Next to the ZIP, so that a link is enough and nothing of the user's is touched.
+        let dir = tempfile::Builder::new().prefix("qa-once-").tempdir_in(zip.parent().unwrap()).unwrap();
+        fs::hard_link(&zip, dir.path().join(name)).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let clock = std::time::Instant::now();
+        let (kept, root) = prepare(&p, dir.path(), &tx, &Default::default()).unwrap();
+        println!("first {:.1}s", clock.elapsed().as_secs_f32());
+        assert!(kept.is_none());
+        let receipt = || fs::read(root.parent().unwrap().join("ready.dpapi")).unwrap();
+        for wait in [4, 0] {
+            thread::sleep(Duration::from_secs(wait));
+            let (old, clock) = (receipt(), std::time::Instant::now());
+            let (_, again) = prepare(&p, dir.path(), &tx, &Default::default()).unwrap();
+            println!("again {:.2}s, times moved: {}", clock.elapsed().as_secs_f32(), old != receipt());
+            assert_eq!(again, root);
+        }
+    }
     #[test]
     #[ignore = "local R5 ZIP, prepares files only"]
     fn prepare_r5_offline() {
@@ -1858,6 +1977,27 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_running_amount_keeps_one_line() {
+        let (mut history, mut flow) = (History::new(), linear::Flow::default());
+        let mut say = |s: &str| {
+            history.push("INFO", s);
+            flow.hear(s);
+        };
+        say("연결");
+        for n in 0..3000 {
+            say(&format!("읽는 중 {}.{} GiB / 300.0 GiB", n / 10, n % 10));
+        }
+        say("확인 중 1.0 GiB / 300.0 GiB");
+        say("끝");
+        say("끝");
+        say("쓰기 · 1.25%");
+        say("쓰기 · 97.50%");
+        let lines: Vec<_> = history.lines.iter().map(|l| l.split_once("·  ").unwrap().1).collect();
+        let wanted = ["연결", "읽는 중 299.9 GiB / 300.0 GiB", "확인 중 1.0 GiB / 300.0 GiB", "끝", "끝", "쓰기 · 97.50%"];
+        assert_eq!(lines, wanted);
+        assert_eq!(flow.heard, wanted);
     }
     #[test]
     fn language_table() {

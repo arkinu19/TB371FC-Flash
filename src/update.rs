@@ -2,6 +2,7 @@
 //! A release is downloaded and verified in the background, but files are only
 //! replaced after the window has closed, so no device job can be interrupted.
 use super::*;
+use linear::{kit::{act, dialog, text, Look}, TEXT};
 use std::{
     io::Write,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
@@ -409,29 +410,20 @@ impl Updater {
         };
         let title = format!("{} · v{v}", tr("업데이트 준비 완료"));
         let (mut now, mut later) = (false, false);
-        let result = egui::Modal::new(egui::Id::new("self-update")).show(ctx, |ui| {
-            ui.set_width(440.);
-            ui.spacing_mut().item_spacing.y = 10.;
-            ui.heading(title);
-            ui.label(tr("다시 시작하면 새 버전으로 교체합니다. 언어 설정, 받은 패키지와 진단 로그는 유지됩니다."));
-            ui.separator();
-            ui.horizontal(|ui| {
-                let size = egui::vec2(170., 32.);
-                later = ui
-                    .add(egui::Button::new(tr("종료할 때 설치")).min_size(size))
-                    .clicked();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    now = ui
-                        .add(egui::Button::new(tr("지금 다시 시작")).min_size(size))
-                        .clicked();
-                });
+        let (outside, ()) = dialog(ctx, "self-update", 540., |ui| {
+            text(ui, title, 21., TEXT, true);
+            text(ui, tr("다시 시작하면 새 버전으로 교체합니다. 언어 설정, 받은 패키지와 진단 로그는 유지됩니다."), 15., TEXT, false);
+            ui.add_space(6.);
+            ui.horizontal_wrapped(|ui| {
+                now = act(ui, &tr("지금 다시 시작"), Look::Main, true);
+                later = act(ui, &tr("종료할 때 설치"), Look::Small, true);
             });
         });
         if now {
             self.restart = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if now || later || result.should_close() {
+        if now || later || outside {
             self.prompt = false;
         }
     }

@@ -12,8 +12,26 @@ struct Trace {
 }
 thread_local! { static TRACE:RefCell<Option<Trace>>=const {RefCell::new(None)}; }
 
+/// Stages of the current job. The progress screen follows them.
+static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+pub fn seen() -> Vec<String> {
+    SEEN.lock().map(|s| s.clone()).unwrap_or_default()
+}
+pub fn forget() {
+    if let Ok(mut seen) = SEEN.lock() {
+        seen.clear();
+    }
+}
+
 // Only pass controlled labels, counters and OS status codes here.
 pub fn event(label: &str) {
+    if label.starts_with("stage=") {
+        if let Ok(mut seen) = SEEN.lock() {
+            if !seen.iter().any(|s| s == label) {
+                seen.push(label.to_owned());
+            }
+        }
+    }
     TRACE.with(|slot| {
         if let Some(log) = slot.borrow_mut().as_mut() {
             if writeln!(log.file, "+{}ms {}", log.start.elapsed().as_millis(), label).is_err() {

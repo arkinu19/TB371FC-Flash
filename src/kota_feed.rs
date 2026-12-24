@@ -277,3 +277,45 @@ fn live_update_packages() {
     }
     assert!(total >= 5);
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "Reads the live public kernel list; no download, USB or flashing"]
+fn live_kernel_list() {
+    let f = releases::fetch().unwrap();
+    for p in f.items.iter().filter(|p| package_category(p) == 2) {
+        println!(
+            "{} | {} | {} | #{:?} | {} | {:?}",
+            presentation::title(p, 0),
+            kind(p),
+            p["variant"],
+            kernel_edl::display_build(p),
+            releases::label(p, 1),
+            kernel_edl::available(p).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// The kernel install that stopped on a real PC, up to the point before 9008.
+#[cfg(test)]
+#[test]
+#[ignore = "Downloads the newest public kernels; no USB or flashing"]
+fn live_kernels_pass_the_check_in_a_deep_folder() {
+    let f = releases::fetch().unwrap();
+    let kernels = || f.items.iter().filter(|p| p["_kota"] == true);
+    let newest = kernels().filter_map(presentation::version).max();
+    let dir = tempfile::tempdir().unwrap();
+    let deep = dir.path().join("d".repeat(120));
+    std::fs::create_dir(&deep).unwrap();
+    let (tx, _rx) = mpsc::channel();
+    let mut done = 0;
+    for p in kernels().filter(|p| presentation::version(p) == newest) {
+        let tag = f.tags.get(p["file"].as_str().unwrap()).cloned();
+        let (_stage, root) = prepare(p, &deep, &tx, &download::Job::new(tag)).unwrap();
+        assert!(root.to_str().unwrap().len() > 228);
+        loader_workspace(p, &root, &tx, &Default::default()).unwrap();
+        assert!(prepared::valid(p, &root));
+        done += 1;
+    }
+    assert_eq!(done, 2);
+}

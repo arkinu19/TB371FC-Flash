@@ -10,6 +10,8 @@
 
 
 TB371FC Kernel Maker
+Flash 2.0부터 Windows ZIP에 들어 있지 않습니다. 필요하면 이 폴더의 소스로 직접 만드세요.
+
 1. TB371FC-KernelMaker.exe를 실행하면 work/kernel-v3 아래에서 boot.img, vbmeta.img, receipt.json이 갖춰진 폴더를 찾습니다. 다른 위치는 폴더 선택으로 지정합니다.
 2. 목록에서 버전, 커널 종류, 빌드 번호, 설치 기반과 원본 경로를 확인합니다. 제작 가능은 입력 형식이 맞는다는 뜻입니다. AVB 검증을 마친 신뢰할 수 있는 빌드만 선택하세요.
 3. 서명 및 패키지 만들기를 누르고 확인합니다. 기존 Windows 커널 목록 서명 키가 필요하며 키를 새로 만들지 않습니다. 결과는 packages/Test-Kernels에 따로 저장합니다.

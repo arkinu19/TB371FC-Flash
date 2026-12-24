@@ -102,6 +102,7 @@ pub fn parse(data: &Value) -> Result<Vec<Value>> {
     parse_inner(data, false)
 }
 
+#[cfg(test)]
 pub fn test_catalog(dir: &Path) -> Result<Vec<Value>> {
     let file = File::open(dir.join(MANIFEST))?;
     let mut bytes = Vec::new();
@@ -163,6 +164,8 @@ fn parse_inner(data: &Value, local: bool) -> Result<Vec<Value>> {
 
 pub fn label(p: &Value, lang: usize) -> &str {
     let keys = ["ko", "en", "ja", "zh-CN", "zh-TW", "vi", "ru"];
+    // A pinned package keeps the words of this app, whatever its release says.
+    let p = force_catalog::release(p).map_or(p, |at| &force_catalog::entries()[at]);
     keys.get(lang)
         .and_then(|k| p["titles"][k].as_str())
         .or_else(|| p["title"].as_str())

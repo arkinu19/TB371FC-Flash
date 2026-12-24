@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 type Check = Result<(), String>;
 // First sector, length and slot flags of each named partition.
-type Parts = HashMap<String, (u64, u64, u8)>;
+pub(super) type Parts = HashMap<String, (u64, u64, u8)>;
 
 // Offsets are fixed or bounded by the validated GPT count. GPT uses 4096-byte
 // sectors; LP linear extents use 512-byte sectors.
@@ -36,7 +36,7 @@ const TARGETS: [(&str, u8, u64, u64); 6] = [
     ("dtbo_a", 4, 155466, 6144),
 ];
 
-fn table(data: &[u8], lun: u8) -> Result<Parts, String> {
+pub(super) fn table(data: &[u8], lun: u8) -> Result<Parts, String> {
     if data.len() != 6 * 4096 {
         return Err("GPT read length".into());
     }

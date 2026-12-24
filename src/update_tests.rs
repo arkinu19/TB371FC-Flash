@@ -169,6 +169,7 @@ fn click(updater: &mut Updater, ctx: &egui::Context, idle: bool, label: &str) ->
 #[test]
 fn prompt_buttons_and_busy_state() {
     let ctx = egui::Context::default();
+    ctx.set_fonts(crate::load_fonts().unwrap());
     let mut u = Updater::preview();
     assert!(!click(&mut u, &ctx, false, "지금 다시 시작"));
     assert!(u.prompt && !u.restart, "a busy app must not show the prompt");

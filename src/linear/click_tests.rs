@@ -1,0 +1,534 @@
+//! Presses the real buttons, screen by screen. Nothing is drawn on the desktop
+//! and no job runs: in tests a start is only written down.
+use super::{
+    flow::*,
+    render_tests::{app, choose, state},
+    words::w,
+    *,
+};
+use egui::{Event, PointerButton, Pos2, Rect, Shape};
+
+struct Hand {
+    app: App,
+    ctx: egui::Context,
+    words: Vec<(String, Rect)>,
+    time: f64,
+}
+impl Hand {
+    fn new() -> Self {
+        let fonts = load_fonts().unwrap();
+        let ctx = egui::Context::default();
+        ctx.set_fonts(localized_fonts(fonts.clone(), 0));
+        theme(&ctx);
+        STARTED.take();
+        let app = app(&fonts, 0);
+        let mut me = Self { app, ctx, words: Vec::new(), time: 0. };
+        me.rest();
+        me
+    }
+    fn frame(&mut self, events: Vec<Event>) {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, DESIGN.into())),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let app = &mut self.app;
+        let output = self.ctx.run(input, |ctx| {
+            let languages = app.languages.clone();
+            let tr = |s: &str| languages.translate(0, s).to_string();
+            app.workspace(ctx, &tr, 0);
+        });
+        fn walk(shape: Shape, clip: Rect, out: &mut Vec<(String, Rect)>) {
+            match shape {
+                Shape::Vec(all) => all.into_iter().for_each(|s| walk(s, clip, out)),
+                Shape::Text(t) => {
+                    let area = t.galley.rect.translate(t.pos.to_vec2());
+                    if clip.contains(area.center()) {
+                        out.push((t.galley.text().to_owned(), area));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.words.clear();
+        for s in output.shapes {
+            walk(s.shape, s.clip_rect, &mut self.words);
+        }
+    }
+    /// Let the layout settle.
+    fn rest(&mut self) {
+        (0..14).for_each(|_| self.frame(Vec::new()));
+    }
+    fn sees(&self, key: &'static str) -> bool {
+        self.words.iter().any(|(s, _)| s == w(0, key))
+    }
+    /// The last one drawn is on top.
+    fn press(&mut self, label: &str) {
+        let found = self.words.iter().rev().find(|(s, _)| s == label);
+        let at = found.unwrap_or_else(|| panic!("no {label:?} in {:?}", self.words)).1.center();
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(vec![Event::PointerGone]);
+        self.rest();
+    }
+    fn tap(&mut self, key: &'static str) {
+        self.press(w(0, key));
+    }
+    fn on(&self, step: Step) {
+        assert_eq!(self.app.flow.step, step);
+    }
+    fn tick_all(&mut self) {
+        for key in self.app.check_keys() {
+            if !self.app.flow.checks.contains(key) {
+                self.tap(key);
+                assert!(self.app.flow.checks.contains(key), "{key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_full_install_is_pressed_through_to_the_start() {
+    let mut h = Hand::new();
+    h.tap("@full");
+    assert_eq!(h.app.flow.goal, Some(Goal::Full));
+    h.tap("@next_file");
+    h.on(Step::Pick); // Nothing is chosen yet.
+    let first = h.app.options(Goal::Full).remove(0);
+    h.app.flow.ready.insert(file(&first).to_owned());
+    h.press(&presentation::title(&first, 0));
+    assert_eq!(h.app.flow.chosen.as_ref(), Some(&first));
+    h.tap("@next_file");
+    h.on(Step::File);
+    h.tap("@next_link");
+    h.on(Step::Link);
+    h.tap("@next_check");
+    h.on(Step::Link); // No tablet.
+    h.app.state = Some(state("TB371FC", "", ""));
+    h.rest();
+    h.tap("@next_check");
+    h.on(Step::Check);
+    let left = words::f(0, "@left", &["2"]);
+    h.press(&format!("{} \u{b7} {left}", w(0, "@start")));
+    assert!(STARTED.take().is_empty(), "started without the confirmations");
+    h.tick_all();
+    h.tap("@start");
+    assert_eq!(STARTED.take(), ["1"]);
+    assert_eq!(h.app.items[h.app.pick], first);
+
+    // A tablet that goes away takes the start with it.
+    h.app.state = Some(state("", "", ""));
+    h.rest();
+    h.tap("@start");
+    assert!(STARTED.take().is_empty());
+    h.tap("@prev");
+    h.on(Step::Link);
+    h.tap("@home");
+    assert_eq!(h.app.flow.goal, None);
+}
+#[test]
+fn a_dead_tablet_is_connected_with_the_guide() {
+    let mut h = Hand::new();
+    choose(&mut h.app, Goal::Kernel);
+    h.app.flow.step = Step::Link;
+    h.rest();
+    h.tap("@l_guide");
+    assert!(h.sees("@g_power"));
+    h.tap("@g_off");
+    assert!(h.sees("@g_vol") && h.sees("@g_cable"));
+    h.app.state = Some(state("", "", "COM5"));
+    h.rest();
+    // An install takes the port without a question. The ticks still come first.
+    assert!(!h.sees("@g_yes") && h.app.passed(Step::Link));
+    assert_eq!(h.app.flow.port.as_deref(), Some("COM5"));
+    h.tap("@next_check");
+    h.on(Step::Check);
+    assert!(!h.app.flow.checks.contains("@ck_one") && !h.app.can_start());
+    h.tick_all();
+    // Another port is another tablet until it is confirmed too.
+    h.app.state = Some(state("", "", "COM9"));
+    h.rest();
+    assert_eq!(h.app.flow.port, None);
+    assert!(!h.app.can_start());
+
+    // Back on the connection step the new port is taken, and is ticked again.
+    h.app.go(Step::Link);
+    h.rest();
+    assert_eq!(h.app.flow.port.as_deref(), Some("COM9"));
+    assert!(!h.app.flow.checks.contains("@ck_one") && !h.app.can_start());
+}
+#[test]
+fn a_backup_still_asks_about_the_port() {
+    let mut h = Hand::new();
+    h.app.begin(Goal::Backup);
+    h.app.flow.step = Step::Link;
+    h.app.state = Some(state("", "", "COM5"));
+    h.rest();
+    assert!(h.sees("@g_yes") && !h.app.passed(Step::Link));
+    h.tap("@g_yes");
+    assert_eq!(h.app.flow.port.as_deref(), Some("COM5"));
+    h.app.state = Some(state("", "", "COM9"));
+    h.rest();
+    assert!(!h.app.passed(Step::Link), "an unconfirmed port was used");
+    h.tap("@g_cancel");
+    h.on(Step::File);
+}
+#[test]
+fn a_backup_and_a_restore_reach_the_start() {
+    let mut h = Hand::new();
+    h.tap("@backup");
+    h.tap("@next_place");
+    h.on(Step::File);
+    h.tap("@next_link");
+    h.on(Step::File); // No folder.
+    let dir = tempfile::tempdir().unwrap();
+    h.app.flow.folder = dir.path().display().to_string();
+    h.app.state = Some(state("TB371FC", "", ""));
+    h.rest();
+    h.tap("@next_link");
+    h.tap("@next_check_bk");
+    h.on(Step::Check);
+    h.tick_all();
+    h.tap("@start_save");
+    assert_eq!(STARTED.take(), ["Save"]);
+
+    h.tap("@home");
+    h.tap("@backup");
+    h.tap("@bk_restore");
+    assert!(h.app.flow.restore && h.app.flow.folder.is_empty());
+    h.tap("@next_inspect");
+    // An empty folder is not a backup and leads nowhere.
+    h.app.flow.folder = dir.path().display().to_string();
+    h.rest();
+    assert!(h.sees("@saved_bad"));
+    h.tap("@next_link");
+    h.on(Step::File);
+    h.app.flow.saved = Some(Ok(crate::backup::Info { created: "now".into(), bytes: 1, disk: 1 }));
+    h.rest();
+    h.tap("@next_link");
+    h.on(Step::File); // Not checked yet.
+    h.tap("@saved_check");
+    assert_eq!(STARTED.take(), ["Inspect"]);
+    let key = h.app.backup_key();
+    h.app.flow.ready.insert(key);
+    h.rest();
+    h.tap("@next_link");
+    h.tap("@next_check_bk");
+    h.tick_all();
+    h.tap("@start_restore");
+    assert_eq!(STARTED.take(), ["Restore"]);
+}
+#[test]
+fn a_restore_opens_the_newest_usual_backup() {
+    let home = tempfile::tempdir().unwrap();
+    let usual = home.path().join("TB371FC_Backups");
+    crate::backup::USUAL.set(Some(usual.clone()));
+    let mut h = Hand::new();
+    // Nothing saved yet: a backup may go there, a restore has to ask.
+    h.tap("@backup");
+    h.tap("@next_place");
+    assert_eq!(h.app.flow.folder, usual.display().to_string());
+    assert!(h.sees("@place_usual") && h.app.save_folder_ok() && !usual.exists());
+    h.tap("@prev");
+    h.tap("@bk_restore");
+    h.tap("@next_inspect");
+    assert!(h.app.flow.folder.is_empty() && h.sees("@open_sub") && h.sees("@pick_folder"));
+
+    // The other tool's folder sorts last, but is no backup of this app.
+    for (name, format) in [
+        ("TB371FC-Backup-20261224-1844", "TB371FC-Backup"),
+        ("TB371FC-Backup-20261225-0900", "TB371FC-Backup"),
+        ("TB371FC_EDL_Backup_20261226_101010", "other"),
+    ] {
+        std::fs::create_dir_all(usual.join(name)).unwrap();
+        let list = serde_json::json!({ "format": format }).to_string();
+        std::fs::write(usual.join(name).join("backup_manifest.json"), list).unwrap();
+    }
+    h.tap("@prev");
+    h.tap("@bk_save");
+    h.tap("@bk_restore");
+    h.tap("@next_inspect");
+    assert!(h.app.flow.folder.ends_with("TB371FC-Backup-20261225-0900"), "{}", h.app.flow.folder);
+    assert!(h.sees("@open_usual") && h.sees("@pick_other"));
+    // Opening it is not enough: it still has to be complete and checked.
+    assert!(h.sees("@saved_bad") && !h.app.passed(Step::File));
+    crate::backup::USUAL.set(None);
+}
+#[test]
+fn an_unlock_needs_the_word_and_fastboot() {
+    let mut h = Hand::new();
+    h.tap("@boot");
+    h.tap("@relock");
+    assert_eq!(h.app.lock_choice, 4);
+    h.app.state = Some(state("", "USB", ""));
+    h.rest();
+    h.tap("@next_link");
+    h.tap("@next_check");
+    h.on(Step::Check);
+    h.tick_all();
+    assert!(!h.app.can_start());
+    h.app.confirm = "LOCK".into();
+    h.rest();
+    h.tap("@start_lock");
+    assert_eq!(STARTED.take(), ["4"]);
+}
+#[test]
+fn a_force_update_lists_its_packages_at_once() {
+    let mut h = Hand::new();
+    h.tap("@force");
+    let p = h.app.options(Goal::Force).remove(0);
+    let name = presentation::title(&p, 0);
+    assert!(h.sees("@force_head") && h.sees("@force_body"));
+    assert!(!name.contains("\u{bbf8}\u{ac80}\u{c99d}"), "{name}");
+    h.press(&name);
+    assert_eq!(h.app.flow.chosen, Some(p));
+    assert!(!h.app.check_keys().contains(&"@ck_backup"));
+}
+#[test]
+fn kernels_are_listed_by_kind_and_version() {
+    let mut h = Hand::new();
+    super::render_tests::kernels(&mut h.app, 6);
+    h.tap("@kernel");
+    for (i, family) in presentation::FAMILIES.into_iter().enumerate() {
+        h.press(family);
+        assert_eq!((h.app.flow.family, h.app.flow.chosen.is_none()), (i, true));
+        // All seven fit on one page, the newest first.
+        let mut seen: Vec<_> = h.words.iter().filter(|(s, _)| s.ends_with("\u{cd5c}\u{c801}\u{d654}")).collect();
+        seen.sort_by_key(|(_, r)| (r.top() as i32, r.left() as i32));
+        let seen: Vec<_> = seen.into_iter().map(|(s, _)| s.split(' ').next().unwrap()).collect();
+        assert_eq!(seen, ["V6", "V5", "V4", "V3", "V2", "V1"]);
+        assert_eq!(h.words.iter().filter(|(s, _)| *s == w(0, "@o_newest")).count(), 1);
+        h.press("V4 \u{b7} \u{cd5c}\u{c801}\u{d654}");
+        let p = h.app.flow.chosen.clone().unwrap();
+        assert_eq!((presentation::is_ksu(&p) as usize, presentation::version(&p)), (i, Some(4)));
+    }
+    // A hidden choice would be installed unseen, so changing the tab drops it.
+    h.press(presentation::FAMILIES[0]);
+    assert!(h.app.flow.chosen.is_none() && !h.app.passed(Step::Pick));
+}
+#[test]
+fn the_driver_button_installs_only_what_is_missing() {
+    let mut h = Hand::new();
+    h.press("9008 드라이버 설치됨");
+    assert!(STARTED.take().is_empty());
+    for (driver, label) in [
+        (edl::Driver::Missing, "9008 드라이버 설치"),
+        (edl::Driver::Problem, "9008 드라이버 재설치"),
+    ] {
+        h.app.driver = Some(driver);
+        h.rest();
+        h.press(label);
+        assert_eq!(STARTED.take(), ["6"], "{label}");
+    }
+    h.app.driver = Some(edl::Driver::Unknown);
+    h.rest();
+    h.press("9008 드라이버 조회 실패");
+    assert!(STARTED.take().is_empty() && h.app.manual_scan);
+}
+#[test]
+fn the_driver_button_leaves_the_open_page_alone() {
+    let mut h = Hand::new();
+    h.app.flow.goal = Some(Goal::Boot);
+    h.app.driver = Some(edl::Driver::Problem);
+    h.app.flow.step = Step::Run;
+    h.app.flow.end = Some(Finish {
+        job: Job::Task(4),
+        end: End::Failed,
+        message: "why".into(),
+        wrote: false,
+        switched: false,
+    });
+    h.rest();
+    h.press("9008 드라이버 재설치");
+    assert_eq!(STARTED.take(), ["6"]);
+    assert!(h.app.flow.end.is_some(), "the result is gone");
+
+    // The same while the confirmations are open.
+    let (tx, rx) = mpsc::channel();
+    h.app.flow.end = None;
+    h.app.flow.step = Step::Check;
+    h.app.flow.running = Some(Job::Task(6));
+    h.app.worker = Some(rx);
+    h.app.after_launch();
+    h.on(Step::Check);
+
+    // Why it did not work is shown at once.
+    drop(tx);
+    h.app.worker = None;
+    h.app.progress = -1.;
+    h.rest();
+    h.on(Step::Check);
+    assert_eq!(h.app.flow.dialog, Some(Dialog::Log));
+}
+#[test]
+fn a_restored_backup_is_not_the_place_for_the_next_one() {
+    let mut h = Hand::new();
+    h.tap("@backup");
+    h.app.flow.restore = true;
+    h.app.flow.folder = r"D:\TB371FC-Backup-20261224-1530".into();
+    h.app.flow.usual = Some(false);
+    h.tap("@home");
+    h.tap("@backup");
+    assert_eq!(h.app.flow.folder, "");
+    // A folder chosen for saving is kept, and still counts as a choice.
+    h.app.flow.folder = r"D:\Mine".into();
+    h.app.flow.usual = Some(false);
+    h.tap("@home");
+    h.tap("@backup");
+    assert_eq!((h.app.flow.folder.as_str(), h.app.flow.usual), (r"D:\Mine", Some(false)));
+}
+#[test]
+fn a_package_that_is_nowhere_is_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Hand::new();
+    h.app.dir = dir.path().display().to_string();
+    let item = h.app.options(Goal::Full).remove(0);
+    let have = h.app.options(Goal::Full).len();
+    let all = h.app.items.len();
+    let listed = |h: &Hand| h.app.options(Goal::Full).contains(&item);
+    h.app.remote.as_mut().unwrap().remove(file(&item));
+    assert!(!listed(&h) && h.app.options(Goal::Full).len() == have - 1);
+    // Also while the list is read again, and it is no download to continue.
+    let (_tx, rx) = mpsc::channel();
+    h.app.feed = Some(rx);
+    assert!(!listed(&h));
+    h.app.feed = None;
+    let left = dir.path().join(format!("{}.001.partial", file(&item)));
+    std::fs::write(&left, "1234").unwrap();
+    h.app.flow.disk = None;
+    assert!(h.app.unfinished().is_none());
+    // Its files can still be deleted, so it stays known.
+    assert_eq!(h.app.items.len(), all);
+
+    // On this PC it can be used, whatever GitHub has.
+    std::fs::write(dir.path().join(file(&item)), "1234").unwrap();
+    assert!(listed(&h));
+    std::fs::remove_file(dir.path().join(file(&item))).unwrap();
+    assert!(!listed(&h));
+    // Without an answer from GitHub nothing is known to be missing.
+    h.app.remote = None;
+    assert!(listed(&h));
+}
+#[test]
+fn a_stopped_download_can_be_thrown_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = Hand::new();
+    h.app.dir = dir.path().display().to_string();
+    let item = h.app.options(Goal::Full).remove(0);
+    let left = dir.path().join(format!("{}.001.partial", file(&item)));
+    let other = dir.path().join("mine.txt");
+    for path in [&left, &other] {
+        std::fs::write(path, "1234").unwrap();
+    }
+    h.app.flow.disk = None;
+    h.rest();
+    h.tap("@drop");
+    assert!(h.app.flow.dialog == Some(Dialog::Drop) && left.exists());
+    h.tap("@drop_keep");
+    assert!(h.app.flow.dialog.is_none() && left.exists());
+
+    // The same from the page of the package, which then goes back to the list.
+    h.tap("@resume");
+    h.on(Step::File);
+    h.app.flow.disk = None;
+    h.rest();
+    h.tap("@drop");
+    h.tap("@drop_yes");
+    h.on(Step::Pick);
+    assert!(!left.exists() && other.exists() && h.app.flow.dialog.is_none());
+    h.tap("@home");
+    assert!(!h.sees("@resume") && !h.sees("@drop"));
+}
+/// Every frame counts here: a page that settles again is seen as a twitch.
+#[test]
+fn changing_the_kernel_kind_moves_nothing_else() {
+    let mut h = Hand::new();
+    super::render_tests::kernels(&mut h.app, 9);
+    // One kind fills more than a page, the other has two rows, then none.
+    let ksu = |p: &Value| package_category(p) == 2 && presentation::is_ksu(p);
+    for keep in [3, 0] {
+        let mut left: i32 = keep;
+        h.app.items.retain(|p| !ksu(p) || {
+            left -= 1;
+            left >= 0
+        });
+        h.tap("@kernel");
+        let still = |h: &Hand| {
+            let mut all = presentation::FAMILIES.to_vec();
+            all.push(w(0, "@kernel"));
+            let find = |t: &str| h.words.iter().find(|(s, _)| s == t).unwrap().1;
+            all.into_iter().map(|t| (find(t).left(), find(t).center().y, find(t).height())).collect::<Vec<_>>()
+        };
+        let before = still(&h);
+        for (i, family) in presentation::FAMILIES.into_iter().enumerate().rev().chain([(1, presentation::FAMILIES[1])]) {
+            let at = h.words.iter().find(|(s, _)| s == family).unwrap().1.center();
+            h.frame(vec![Event::PointerMoved(at)]);
+            for step in 0..24 {
+                let press = |pressed| Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                };
+                h.frame(if step < 2 { vec![press(step == 0)] } else { Vec::new() });
+                let now = still(&h);
+                // An open tab has bold words, so only its place across may differ.
+                for (a, b) in before.iter().zip(&now) {
+                    assert!((a.1 - b.1).abs() < 0.1 && (a.2 - b.2).abs() < 0.1, "{keep} {family} {step}: {a:?} {b:?}");
+                }
+            }
+            assert_eq!(h.app.flow.family, i);
+        }
+        h.tap("@home");
+    }
+}
+#[test]
+fn long_lists_turn_pages_and_dialogs_close() {
+    let mut h = Hand::new();
+    let p = h.app.options(Goal::Full).remove(0);
+    let have = h.app.options(Goal::Full).len();
+    for i in have..12 {
+        let mut p = p.clone();
+        let name = format!("extra-{i}.zip");
+        h.app.remote.as_mut().unwrap().insert(name.clone(), "v2".into());
+        p["file"] = name.into();
+        h.app.items.push(p);
+    }
+    h.tap("@full");
+    let shown = |h: &Hand| h.words.iter().filter(|(s, _)| s.contains("GiB")).count();
+    assert_eq!(shown(&h), 5);
+    h.tap("@page_back");
+    assert_eq!(h.app.catalog_page, 0);
+    h.tap("@page_more");
+    h.tap("@page_more");
+    assert_eq!((h.app.catalog_page, shown(&h)), (2, 2));
+    h.tap("@page_more");
+    assert_eq!(h.app.catalog_page, 2);
+    h.tap("@home");
+    h.tap("@full");
+    assert_eq!(h.app.catalog_page, 0);
+
+    for (open, dialog) in [("@settings", Dialog::Settings), ("@log", Dialog::Log)] {
+        h.tap(open);
+        assert!(h.app.flow.dialog == Some(dialog), "{open}");
+        h.tap("@close");
+        assert!(h.app.flow.dialog.is_none(), "{open}");
+    }
+    h.tap("@home");
+    h.tap("@backup");
+    h.tap("@next_place");
+    h.tap("@space_ask");
+    assert!(h.app.flow.dialog == Some(Dialog::Space) && h.sees("@space_real"));
+    h.tap("@close");
+    assert!(h.app.flow.dialog.is_none());
+    h.on(Step::File);
+}

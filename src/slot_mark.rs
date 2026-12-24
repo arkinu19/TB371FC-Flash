@@ -217,10 +217,10 @@ impl Disk for Edl<'_> {
 const CHECK: &str = "슬롯 A 부팅 성공 표시 확인 중";
 const MARKED: &str = "슬롯 A 부팅 성공 표시 완료";
 const ALREADY: &str = "슬롯 A 부팅 성공 표시가 이미 있습니다.";
-const SKIPPED: &str = "슬롯 A 부팅 성공 표시를 하지 못했습니다. 설치는 완료됐습니다.";
-const UNVERIFIED: &str =
+pub(super) const SKIPPED: &str = "슬롯 A 부팅 성공 표시를 하지 못했습니다. 설치는 완료됐습니다.";
+pub(super) const UNVERIFIED: &str =
     "슬롯 표시 기록을 확인할 수 없어 자동 재부팅을 중단했습니다. 9008 연결을 유지하세요.";
-const RESET_FAILED: &str =
+pub(super) const RESET_FAILED: &str =
     "설치는 완료됐지만 재부팅 명령을 보내지 못했습니다. 전원 버튼을 길게 눌러 다시 시작하세요.";
 
 // The partitions are already written. A table that cannot be handled is left

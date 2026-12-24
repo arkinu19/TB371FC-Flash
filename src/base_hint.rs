@@ -66,6 +66,12 @@ impl Probe {
             value: None,
         }
     }
+    pub fn value(&self) -> Option<&str> {
+        self.value.as_deref()
+    }
+    pub fn done(&self) -> bool {
+        self.done
+    }
     pub fn text(&mut self, lang: usize) -> String {
         if !self.done {
             match self.rx.try_recv() {

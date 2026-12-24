@@ -47,24 +47,6 @@ pub(super) fn add_local(items: &mut Vec<Value>, dir: &Path) {
     }
 }
 
-impl App {
-    pub(super) fn open_force_list(&mut self) {
-        self.clear_consent();
-        self.sn = Default::default();
-        self.link = None;
-        self.tab = 3;
-        self.force_list = true;
-        self.catalog_page = 0;
-        self.filter = 0;
-        add_local(&mut self.items, Path::new(&self.dir));
-        self.pick = self
-            .items
-            .iter()
-            .position(|p| kind(p) == "edl_force49")
-            .unwrap_or(0);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

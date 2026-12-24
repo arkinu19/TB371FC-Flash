@@ -25,6 +25,22 @@ pub fn version(p: &Value) -> Option<u64> {
         .filter(|n| (1..=9999).contains(n))
         .or_else(|| release_major(releases::label(p, 1)))
 }
+/// The ROM a package leads to, as R12.2 = [12, 2]. The file names are fixed, the
+/// titles are not. Of "R5 to R7" the later one counts.
+pub fn rom(p: &Value) -> Vec<u64> {
+    let read = |s: &str| {
+        s.split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+            .filter_map(|word| {
+                let number = word.trim_end_matches('.').strip_prefix('R')?;
+                number.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u64>>>()
+            })
+            .max()
+    };
+    let name = p["file"].as_str().unwrap_or("");
+    read(name.strip_suffix(".zip").unwrap_or(name))
+        .or_else(|| read(releases::label(p, 1)))
+        .unwrap_or_default()
+}
 pub fn inherit(p: &mut Value, official: &[Value]) {
     if version(p).is_some() || kind(p) != "kernel_edl" {
         return;
@@ -38,7 +54,16 @@ pub fn inherit(p: &mut Value, official: &[Value]) {
         p["display_version"] = n.into();
     }
 }
+/// The two kinds of kernel a person chooses between.
+pub const FAMILIES: [&str; 2] = ["NonRoot", "KernelSU-Next"];
 pub fn title(p: &Value, lang: usize) -> String {
+    named(p, lang, true)
+}
+/// The title below a heading that already names the kind.
+pub fn version_title(p: &Value, lang: usize) -> String {
+    named(p, lang, false)
+}
+fn named(p: &Value, lang: usize, family: bool) -> String {
     let old = releases::label(p, lang);
     if kind(p) != "kernel_edl" {
         return old.into();
@@ -48,7 +73,11 @@ pub fn title(p: &Value, lang: usize) -> String {
     } else {
         ""
     };
-    let line = if is_ksu(p) { "KSU" } else { "Original" };
+    let line = if family {
+        format!("{} · ", FAMILIES[is_ksu(p) as usize])
+    } else {
+        String::new()
+    };
     let stock = ["순정", "Stock", "純正", "原厂", "原廠", "Gốc", "Сток"];
     let optimized = [
         "최적화",
@@ -69,7 +98,7 @@ pub fn title(p: &Value, lang: usize) -> String {
     } else {
         if old.contains('#') {
             return format!(
-                "{test}{line} · {}",
+                "{test}{line}{}",
                 p["kota_sha256"]
                     .as_str()
                     .and_then(|h| h.get(..10))
@@ -88,7 +117,7 @@ pub fn title(p: &Value, lang: usize) -> String {
         })
         .map(|s| format!(" · {s}"))
         .unwrap_or_default();
-    format!("{test}{line} · {suffix}{root}")
+    format!("{test}{line}{suffix}{root}")
 }
 #[cfg(test)]
 mod tests {
@@ -112,6 +141,10 @@ mod tests {
                 p["display_version"] = n.into();
                 for lang in 0..7 {
                     let caption = title(&p, lang);
+                    let short = version_title(&p, lang);
+                    assert!(short.starts_with(&format!("[TEST] V{n} ")), "{short}");
+                    let family = FAMILIES[is_ksu(&p) as usize];
+                    assert_eq!(caption, short.replace("] ", &format!("] {family} · ")));
                     assert!(
                         caption.starts_with("[TEST]")
                             && caption.contains(&format!("V{n}"))

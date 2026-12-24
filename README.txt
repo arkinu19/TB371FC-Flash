@@ -1,4 +1,23 @@
-TB371FC Flash v1.7.0 / Windows x64
+TB371FC Flash v2.0.0 / Windows x64
+
+## v2.0 새 화면과 기기 전체 백업
+
+첫 화면에서 할 일을 고르면 파일 받기, 태블릿 연결, 확인, 설치를 차례로 안내합니다. 9008 연결 방법은 그림으로 보여 줍니다.
+기기 전체 백업 · 복원을 추가했습니다. 시스템, 앱, 설정과 계정을 포함한 저장 공간 전체를 섹터 단위 이미지로 PC에 저장합니다. 빈 공간은 빼고 저장하므로 PC에는 사용자 데이터에 약 10~20 GiB를 더한 공간이 필요하고, 시작할 때 최소 24 GiB가 비어 있어야 합니다. 지운 데이터가 남아 있으면 더 커질 수 있습니다. exFAT나 FAT32 드라이브와 폴더를 다른 곳에 복사할 때는 전체 크기(128GB 모델 약 119 GiB)를 차지할 수 있습니다.
+One UI 백업 → One UI 재설치 → One UI 복원은 실제 태블릿에서 확인했습니다. 복원한 뒤 삼성 계정이나 구글 계정은 다시 로그인해야 할 수 있습니다. ZUI 백업과 복원도 이론상 가능하지만 아직 실험하지 않은 기능이므로 주의하세요. 중요한 자료는 따로 복사해 두세요. 백업한 바로 그 태블릿에만 되돌릴 수 있습니다. 백업 뒤에 공장 초기화, 시스템 업데이트 또는 부트로더 잠금 변경을 했다면 데이터가 열리지 않아 초기화해야 할 수 있습니다.
+백업 폴더에는 개인 정보가 그대로 들어 있으니 안전한 곳에 보관하세요. 복원은 기기 고유 정보, 보안 키, 잠금 상태, 부팅 펌웨어와 파티션 표에 쓰지 않습니다.
+복원 전에 태블릿 안의 일련번호가 백업과 같은지 확인하고, 다르거나 읽을 수 없으면 멈춥니다. 설치 패키지가 persist 같은 보안 키나 고유 정보 영역에 쓰려고 하면 태블릿에 쓰기 전에 멈춥니다.
+상단의 9008 드라이버 버튼으로 설치 여부를 확인하고 바로 설치할 수 있습니다. 연결된 태블릿의 USB 속도도 표시합니다.
+GitHub와 PC 어디에도 파일이 없는 패키지는 목록에 표시하지 않습니다. Kernel Maker는 2.0부터 Windows ZIP에 들어 있지 않습니다.
+아래 이전 버전 안내의 메뉴 이름은 2.0 화면과 다를 수 있습니다.
+
+Choose a task on the first screen. The app then walks you through the download, the connection, the final checks and the installation. Pictures show how to connect in 9008 mode.
+Full device backup and restore saves the entire storage to your PC as a sector-by-sector image, including the system, apps, settings and accounts. Empty space is left out, so the PC needs about the size of your user data plus 10-20 GiB, and at least 24 GiB free to start. Leftovers of deleted data can make it larger. On exFAT or FAT32 drives, or when you copy the folder elsewhere, it can take the full size (about 119 GiB for the 128 GB model).
+One UI backup, One UI reinstall and One UI restore were confirmed on a real tablet. You may have to sign in to your Samsung or Google account again after a restore. Backing up and restoring ZUI should work in theory, but it has not been tried, so use it with care. Keep a separate copy of important files. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
+The backup folder contains your personal data, so keep it somewhere safe. Restoring never writes to device identity, security key, lock state, boot firmware or partition table areas.
+Before a restore the app compares the serial number stored in the tablet with the backup, and stops if it differs or can't be read. If a package would write to areas with security keys or device identity, such as persist, the app stops before anything is written.
+The 9008 driver button at the top shows whether the driver is installed and can install it. The USB speed of the connected tablet is shown as well.
+Packages with no file on GitHub or on your PC are no longer listed. Kernel Maker is not part of the Windows ZIP from 2.0 on.
 
 ## v1.7 자동 업데이트와 라이트 테마 수정
 
@@ -14,8 +33,8 @@ Windows 라이트 테마에서 버튼이 흰색으로 바뀌어 글자가 보이
 강제 업데이트에서 R12 078 + #49와 R12.2 + #60 패키지를 모두 지원합니다.
 패키지마다 이미지 해시와 부팅 확인 값을 따로 고정하며, 설치 전에 목록의 이름과 커널 번호를 확인하세요.
 R12.2 패키지는 별도로 공개되면 목록에 표시됩니다.
-두 패키지 모두 실기 미검증입니다.
-사용자 데이터 영역에는 쓰지 않지만 기존 데이터의 보존은 보장할 수 없으므로 먼저 백업하세요.
+일부 버전에서만 검증되었습니다.
+원칙적으로 데이터는 삭제되지 않지만, 검증하지 않은 기기는 초기화가 필요할 수도 있으니 백업을 권장합니다.
 
 ## v1.6 슬롯 A 부팅 성공 표시
 
@@ -32,25 +51,25 @@ V4는 Original #49, KSU Next #48입니다. R11.3 WQDB 전용은 r113, R11.3 일�
 설치 기반은 마지막 EDL 이력을 기준으로 선택하세요. V4 설치 전 vbmeta 계열이 다르거나 확인할 수 없으면 기록을 중단합니다.
 ROM과 커널의 버전은 별개입니다. 커널만 설치할 때 강제 업데이트를 사용하지 마세요.
 
-## R12 078 + #49 / R12.2 + #60 비루팅 강제 업데이트 · 실기 미검증
+## R12 078 + #49 / R12.2 + #60 비루팅 강제 업데이트 · 일부 버전 검증
 
-시스템 손상, 부팅 실패 및 데이터 손실 위험이 있습니다. 먼저 중요한 파일을 다른 곳에 백업하세요.
+일부 버전에서만 검증되었습니다. 원칙적으로 데이터는 삭제되지 않지만, 검증하지 않은 기기는 초기화가 필요할 수도 있으니 백업을 권장합니다.
 R5~R12 및 Unknown 중 지원되는 두 가지 파티션 배치와 정상 부팅한 활성 A 슬롯만 허용합니다.
 기존 KernelSU와 WQDB 구성은 선택한 패키지의 일반 비루팅 커널로 교체됩니다. 진행 중인 OTA 설치와 복원을 마치세요.
-왼쪽 강제 업데이트 → 위험과 백업 확인 → 목록 선택 → 다운로드 및 검증 → EDL 플래싱 시작 순서로 진행합니다.
+강제 업데이트 → 목록 선택 → 다운로드 및 검증 → EDL 플래싱 시작 순서로 진행합니다.
 패키지는 목록에서 별도로 받습니다. 오프라인에서는 packages 폴더에 해당 ZIP 또는 6개 조각을 넣고 강제 업데이트를 여세요.
 앱과 패키지가 같은 드라이브라면 다운로드 전 52 GiB 이상의 여유를 권장합니다. 압축 해제 후 앱 드라이브에 25 GiB가 필요합니다.
 9008 수동 연결은 모델을 자동으로 확인할 수 없습니다. TB371FC 한 대만 연결하세요.
 원본 파티션은 자동 백업되지 않습니다. 중요한 자료는 PC 등에 직접 백업하세요.
 설치 이미지 준비 후 한 번 더 확인하면 쓰기를 시작합니다. 완료까지 USB 연결과 전원을 유지하세요.
-기록 후 전체 구간을 다시 읽어 검증합니다. 오류 시 초기화하지 말고 Recovery49 작업 파일과 로그를 보존하세요.
+기록 후 전체 구간을 다시 읽어 검증합니다. 오류 시 초기화하지 말고 Recovery49 작업 파일과 로그를 보존하세요. 성공하거나 쓰기 전에 멈추면 작업 파일은 자동으로 지웁니다.
 ADB로 시작하면 최대 3분간 부팅을 확인합니다. 수동 연결은 직접 부팅과 개인 파일을 확인하세요.
 R12 기록과 부팅 확인 후에도 이전 ROM이 표시될 때만 이전 OTA 패치 제거를 선택하세요.
 기본 사용자로 잠금을 풀고 OTA 폴더의 대기 ZIP을 옮겨야 합니다. 모든 기존 OTA 패치가 제거됩니다.
 R12가 표시되거나 Unknown만 표시되면 제거 창을 닫으세요. 제거 요청 후 재부팅하면 ROM과 커널을 다시 확인하세요.
 
-PC QA only. Back up personal data first. Boot failure and data loss are possible.
-Force update replaces the system and kernel with standard nonroot #49. Keep USB connected.
+Checked on some versions only. Data is normally kept, but a tablet that was not checked may need a reset, so back up first.
+Force update replaces the system and kernel with the standard nonroot kernel of the chosen package. Keep USB connected.
 Original partitions are not backed up automatically. Verify boot, personal data and ROM after reboot.
 Remove previous OTA patches only when an older ROM still appears after verified R12 boot.
 
@@ -58,7 +77,6 @@ Remove previous OTA patches only when an older ROM still appears after verified 
 
 - 커널 설치에서 Original과 KSU를 구분합니다. 지원하는 서명된 EDL과 공개 커널 OTA를 함께 조회합니다. 설치할 때는 서명 목록에 지정된 파일과 크기, 해시를 확인하고 TB371FC용 XML로 boot_a와 vbmeta_a만 준비합니다.
 - 표시 버전은 패키지의 display_version 양의 정수 또는 GitHub 제목의 Optimized vN에서 읽습니다. 첫 공개판에 버전이 없고 다음 공개판이 V2인 경우에만 첫 버전을 V1으로 표시합니다. 정식 이미지와 일치하는 로컬 테스트 패키지는 같은 표시 버전을 쓸 수 있습니다. 빌드 번호로 버전을 추정하지 않습니다.
-- Kernel Maker는 receipt.json의 display_version을 우선하고, 없으면 가까운 vN.x 또는 kernel-vN 폴더에서 읽습니다. 제작 스크립트는 --display-version N도 지원합니다. 버전과 설치 가능 여부는 별개입니다. 통합 시스템·vendor 시험본을 커널 단독으로 사용하지 마세요.
 - Android USB 디버깅이 승인된 기기는 확인 창에서 vendor 크기를 읽어 기반 후보를 보여줍니다. 같은 크기의 기종별 구성은 구분할 수 없습니다. 실제 설치 이력에 맞게 선택하세요. 9008 모드에서는 자동 감지가 불가능합니다.
 - OTA 저장소의 TB371FC_OneUI<버전>_R<버전>_EDL_Delta_Updater.zip은 단일 ZIP 기준으로 파일명과 내부 폴더명이 일치해야 하며, bases_manifest.json과 해당 XML이 필요합니다. 일반 Android OTA ZIP은 표시하지 않습니다. 보조 저장소는 자동 갱신 시 10분간 캐시합니다. 새로고침 버튼은 다시 조회합니다.
 
@@ -72,20 +90,11 @@ Flash → 시스템 재설치 / 업데이트 EDL 플래싱 / 커널 설치
 
 로컬 커널은 짧은 임시 경로에서 준비합니다. 검증 및 EDL 전환 전에 로더가 포트를 열지 않고 XML과 이미지 경로를 검사합니다.
 
-TB371FC Kernel Maker
-1. TB371FC-KernelMaker.exe를 실행하면 work/kernel-v3 아래에서 boot.img, vbmeta.img, receipt.json이 갖춰진 폴더를 찾습니다. 다른 위치는 폴더 선택으로 지정합니다.
-2. 목록에서 버전, 커널 종류, 빌드 번호, 설치 기반과 원본 경로를 확인합니다. 제작 가능은 입력 형식이 맞는다는 뜻입니다. AVB 검증을 마친 신뢰할 수 있는 빌드만 선택하세요.
-3. 서명 및 패키지 만들기를 누르고 확인합니다. 기존 Windows 커널 목록 서명 키가 필요하며 키를 새로 만들지 않습니다. 결과는 packages/Test-Kernels에 따로 저장합니다.
-4. Flash에서 열기를 누르면 해당 패키지가 선택됩니다. 생성과 열기만으로 기기에 기록하지 않습니다. 실제 전송은 별도 동의가 필요합니다.
 실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
 
 https://github.com/arkinu19/TB371FC-Flash
 
 ZIP 전체를 같은 폴더에 푼 뒤 실행하세요. tools와 driver 폴더를 옮기거나 삭제하지 마세요.
-
-## 로컬 테스트 커널
-
-Flash → 커널 설치 → 출처 → 테스트 커널 · 로컬에서 tb371fc-flash-v1.json과 .zip.001이 함께 있는 폴더 경로를 붙여넣고 새로고침합니다. [TEST] 표시의 종류, 빌드 번호, 설치 기반을 확인하고 병합 및 검증을 누릅니다. 검증 작업은 기기를 변경하지 않습니다. 설치는 별도의 EDL 확인이 필요합니다.
 
 아래 정식 커널 복구 안내에서 연결 조건과 설치 기반 선택 방법을 확인하세요.
 
@@ -93,12 +102,12 @@ Flash 탭의 GitHub 펌웨어 목록을 앱 실행 시와 90초마다 갱신합�
 기존 ZIP은 목록을 온라인에서 확인한 뒤 로컬에서 검증해 설치할 수 있습니다.
 서명된 커널 EDL은 ADB 또는 이미 연결된 9008 포트에서 시작할 수 있습니다.
 실제 설치 기반과 서명된 커널 목록을 확인하세요. OTA 후에는 표시된 롬 버전만으로 기반을 판단할 수 없습니다.
-## 테스트 커널에서 정식 커널로 복구 · v1.4.2
+## 정식 커널로 복구 · v1.4.2
 
 1. 진행 중인 OTA를 마치고 데이터를 백업하세요. 다른 Android 기기와 9008 장치를 분리하고 대상 TB371FC 한 대만 연결하세요.
 2. Flash → 커널 설치 → GitHub Releases에서 해당 롬과 호환되는 정식 커널 EDL 패키지를 선택하세요. 기존 커널의 해시나 등록 여부는 확인하지 않습니다. 설치할 패키지의 서명, 이미지 해시와 파티션 기록 범위는 검증합니다.
 3. 지원 기반이 하나면 자동으로 선택됩니다. 여러 개면 실제 전체 설치 이력에 맞는 기반을 직접 선택해야 합니다. OTA 후 표시된 롬 버전만으로는 기반을 판단할 수 없습니다. 잘못 선택하면 부팅되지 않을 수 있으므로 확실하지 않으면 중단하세요.
-4. Android에서 시작할 때는 USB 디버깅을 승인하세요. 기종과 보드, 활성 A 슬롯, 부트로더 잠금, 부팅 완료 및 전원 상태를 확인합니다. 이미 9008에 연결됐다면 기종과 활성 슬롯을 자동 확인할 수 없습니다. TB371FC와 A 슬롯을 직접 확인하고 동의 후 해당 COM 포트를 승인하세요. 선택한 기반의 boot_a와 vbmeta_a를 기록하는 동안 케이블을 분리하지 마세요.
+4. Android에서 시작할 때는 USB 디버깅을 승인하세요. 기종과 보드, 활성 A 슬롯, 부트로더 잠금, 부팅 완료 및 전원 상태를 확인합니다. 이미 9008에 연결됐다면 기종과 활성 슬롯을 자동 확인할 수 없습니다. TB371FC와 A 슬롯을 직접 확인하고 확인 항목에 동의하세요. 선택한 기반의 boot_a와 vbmeta_a를 기록하는 동안 케이블을 분리하지 마세요.
 
 기존 순정 커널 복원 메뉴(stock_kernel)는 ADB 승인 후에만 사용할 수 있습니다. 여러 기반이 있으면 직접 선택하세요.
 
@@ -114,7 +123,7 @@ ADB, Fastboot, EDL 9008 연결 상태를 약 1초마다 확인합니다. 잠금�
 승인된 TB371FC는 ADB로 EDL 모드에 진입합니다. 전환 전후 USB 위치가 달라도 진행합니다.
 9008 장치 한 대만 연결하세요. 전송 직전에 선택한 장치를 다시 확인합니다.
 ADB 승인이 없으면 화면 안내에 따라 수동으로 연결하세요. 수동 9008에서는 모델을 자동 확인할 수 없습니다.
-대상 TB371FC 한 대만 연결했는지 확인하고 화면에 표시되는 COM 포트를 30초 안에 승인하세요. 확인하지 않으면 전송하지 않습니다.
+설치 전 확인 항목에서 TB371FC 한 대만 연결했는지 확인하세요. 백업과 복원에서는 화면에 표시되는 COM 포트를 30초 안에 승인해야 하며, 확인하지 않으면 전송하지 않습니다.
 
 PC 검사, 9008 연결 대기, 로더 전송 및 기록 전 읽기는 자동으로 시간 초과되지 않습니다. 작업 로그 오른쪽의 중단 버튼으로 취소할 수 있습니다. 이미 EDL에 진입했다면 기기가 9008 모드에 남을 수 있습니다. 90초 이후 연결 시 포트를 다시 확인하세요.
 파티션을 쓰는 동안 60초간 진행률 변화가 없으면 경고를 표시합니다. 경고가 떠도 USB를 뽑거나 강제 종료하지 마세요.
@@ -128,10 +137,10 @@ PC 검사, 9008 연결 대기, 로더 전송 및 기록 전 읽기는 자동으�
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
 To restore an official kernel after testing, choose a compatible signed kernel EDL package. Flash checks the target signature, image hashes and partition layout. It does not check the installed kernel hash or require prior registration. A single base is selected automatically. For multiple bases, select the original installation base yourself. Stop if unsure. A wrong base can prevent booting.
 
-Finish pending updates, back up your data and disconnect all other devices. Android requires authorized USB debugging, a locked bootloader and active slot A. In 9008 mode, confirm the TB371FC model, active slot A and COM port yourself. The legacy stock kernel restore option requires authorized ADB.
+Finish pending updates, back up your data and disconnect all other devices. Android requires authorized USB debugging, a locked bootloader and active slot A. In 9008 mode, confirm the TB371FC model and active slot A yourself. The legacy stock kernel restore option requires authorized ADB.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
 Back up your data and disconnect all other Android devices. Keep the same USB port throughout.
-Install the 9008 driver before flashing. Manual mode cannot identify the model. Confirm the correct COM port within 30 seconds.
+Install the 9008 driver before flashing. Manual mode cannot identify the model. Make sure only one TB371FC is connected. Backup and restore also ask you to confirm the COM port within 30 seconds.
 The 9008 wait is 90 seconds. The loader has a 60-second limit before partition writing begins.
 During a write, a 60-second stall triggers a warning only. Keep USB connected and do not force quit.
 Check flash-*.log if the result is uncertain, and check boot on the tablet after a successful transfer.

@@ -392,8 +392,10 @@ impl Session<'_> {
         if self.inspect(Mode::Inspect, "before", "파티션 배치 확인 중", 0.15)? != original {
             return Err("GPT / LP changed before write".into());
         }
+        diagnostics::event("stage=partition_write");
         self.send(&write, Mode::Program, "강제 업데이트 기록 중", 0.16, 0.56)?;
         let verify = self.stage("verify")?;
+        diagnostics::event("stage=verify_written_delta");
         self.send(&verify, Mode::Verify, "기록 결과 확인 중", 0.56, 0.95)?;
         check_images(self.release, &verify)?;
         let after = self.inspect(Mode::After, "after", "설치 후 배치 확인 중", 0.97)?;
@@ -423,9 +425,14 @@ pub(super) fn apply(
         tx,
         ctl,
     };
-    session
-        .execute(image, confirm)
-        .map_err(|e| format!("{e} · Recovery49 {}", root.display()).into())
+    let result = session.execute(image, confirm);
+    // The copies take about 12 GiB. They only help after a write that failed.
+    let wrote = diagnostics::seen().iter().any(|s| s == "stage=partition_write");
+    if result.is_ok() || !wrote {
+        let _ = fs::remove_dir_all(&root);
+        return result;
+    }
+    result.map_err(|e| format!("{e} · Recovery49 {}", root.display()).into())
 }
 
 #[cfg(test)]

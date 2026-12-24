@@ -31,6 +31,7 @@ pub struct Snapshot {
     pub devices: State,
     pub driver: edl::Driver,
     pub manual: bool,
+    pub usb: Option<usb_speed::Link>,
 }
 pub const PERIOD: Duration = Duration::from_secs(1);
 
@@ -116,6 +117,7 @@ pub fn scan(refresh: bool) -> Receiver<Snapshot> {
             ],
             driver,
             manual: refresh,
+            usb: usb_speed::current(),
         });
     });
     rx

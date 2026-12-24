@@ -57,13 +57,44 @@ fn plain(path: &Path) -> Result<fs::Metadata> {
     Ok(m)
 }
 
-fn snapshot(p: &Value, stage: &Path) -> Result<Vec<u8>> {
+/// Size and the three times Windows keeps for a file.
+type Stamp = (u64, i64, i64, i64);
+/// What was extracted: each file with its stamp and the SHA-256 of its contents.
+type Files = std::collections::BTreeMap<String, (Stamp, String)>;
+pub type Hashes = std::collections::HashMap<String, String>;
+
+fn hash(path: &Path) -> Result<String> {
+    let mut sum = Sha256::new();
+    io::copy(&mut io::BufReader::with_capacity(1 << 20, File::open(path)?), &mut sum)?;
+    Ok(format!("{:x}", sum.finalize()))
+}
+/// Copies an entry and returns the SHA-256 of what was written.
+pub fn copy(from: &mut impl io::Read, to: &mut File) -> Result<String> {
+    struct Both<'a>(&'a mut File, Sha256);
+    impl io::Write for Both<'_> {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            let n = self.0.write(data)?;
+            self.1.update(&data[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.0.flush()
+        }
+    }
+    let mut both = Both(to, Sha256::new());
+    io::copy(from, &mut both)?;
+    Ok(format!("{:x}", both.1.finalize()))
+}
+
+type Stamps = std::collections::BTreeMap<String, Stamp>;
+/// The package this folder belongs to, and its files as they are now.
+fn snapshot(p: &Value, stage: &Path) -> Result<(Value, Stamps)> {
     let root = stage.join(p["root"].as_str().ok_or("Missing root")?);
     let image = root.join("image");
     for path in [stage, &root, &image] {
         plain(path)?;
     }
-    let mut files = std::collections::BTreeMap::new();
+    let mut files = Stamps::new();
     for entry in fs::read_dir(&image)? {
         let entry = entry?;
         let path = entry.path();
@@ -103,8 +134,8 @@ fn snapshot(p: &Value, stage: &Path) -> Result<Vec<u8>> {
             return Err("Missing XML".into());
         }
     }
-    Ok(serde_json::to_vec(&(
-        2,
+    let package = serde_json::to_value((
+        3,
         &p["stock_routes"],
         &p["boot_lun"],
         &p["programs"],
@@ -120,15 +151,31 @@ fn snapshot(p: &Value, stage: &Path) -> Result<Vec<u8>> {
         } else {
             p["variant"].clone()
         },
-        files,
-    ))?)
+    ))?;
+    Ok((package, files))
 }
 const RECEIPT: &str = "ready.dpapi";
-pub fn save(p: &Value, stage: &Path) -> Result<()> {
-    let data = protect(&mut snapshot(p, stage)?, true)?;
-    use std::io::Write;
-    File::create_new(stage.join(RECEIPT))?.write_all(&data)?;
+fn write(stage: &Path, package: &Value, files: &Files) -> Result<()> {
+    let data = protect(&mut serde_json::to_vec(&(package, files))?, true)?;
+    // Replaced in one step, so a receipt is never half written.
+    let mut new = tempfile::NamedTempFile::new_in(stage)?;
+    io::Write::write_all(&mut new, &data)?;
+    new.persist(stage.join(RECEIPT))?;
     Ok(())
+}
+/// `known` holds what was hashed while extracting. Other files are read here.
+pub fn save(p: &Value, stage: &Path, known: &Hashes) -> Result<()> {
+    let (package, now) = snapshot(p, stage)?;
+    let image = stage.join(p["root"].as_str().unwrap()).join("image");
+    let mut files = Files::new();
+    for (name, stamp) in now {
+        let sum = match known.get(&name) {
+            Some(sum) => sum.clone(),
+            None => hash(&image.join(&name))?,
+        };
+        files.insert(name, (stamp, sum));
+    }
+    write(stage, &package, &files)
 }
 pub fn find(p: &Value, dir: &Path) -> Option<PathBuf> {
     let prefix = format!("prepared-{}-", p["file"].as_str()?);
@@ -142,6 +189,8 @@ pub fn find(p: &Value, dir: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Windows itself, such as its virus scan, may move the change time of a file
+/// just after it was written. So another time alone only means: look inside.
 pub fn valid(p: &Value, root: &Path) -> bool {
     fn check(p: &Value, stage: &Path) -> Result<bool> {
         let path = stage.join(RECEIPT);
@@ -150,7 +199,31 @@ pub fn valid(p: &Value, root: &Path) -> bool {
             return Ok(false);
         }
         let saved = protect(&mut fs::read(path)?, false)?;
-        Ok(saved == snapshot(p, stage)?)
+        let (owner, mut files): (Value, Files) = serde_json::from_slice(&saved)?;
+        let (package, now) = snapshot(p, stage)?;
+        if owner != package || !now.keys().eq(files.keys()) {
+            return Ok(false);
+        }
+        let image = stage.join(p["root"].as_str().unwrap()).join("image");
+        let mut looked = 0;
+        for (name, stamp) in now {
+            let (old, sum) = files.get_mut(&name).unwrap();
+            if *old == stamp {
+                continue;
+            }
+            if old.0 != stamp.0 || hash(&image.join(&name))? != *sum {
+                diagnostics::event(&format!("cache_changed={name}"));
+                return Ok(false);
+            }
+            *old = stamp;
+            looked += 1;
+        }
+        if looked > 0 {
+            diagnostics::event(&format!("cache_times_moved={looked}"));
+            // Only saves reading them again next time.
+            let _ = write(stage, &package, &files);
+        }
+        Ok(true)
     }
     root.parent()
         .is_some_and(|stage| check(p, stage).unwrap_or(false))

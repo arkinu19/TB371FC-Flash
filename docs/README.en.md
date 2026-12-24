@@ -10,14 +10,24 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
-![Preview of the Flash tab](flash.en.png)
+## New in v2.0: guided screens and full device backup
+
+- Choose a task on the first screen. The app then walks you through the download, the connection, the final checks and the installation. Pictures show how to connect in 9008 mode.
+- **Full device backup and restore** saves the entire storage to your PC as a sector-by-sector image, including the system, apps, settings and accounts. Empty space is left out, so the PC needs about the size of your user data plus 10-20 GiB, and at least 24 GiB free to start. Leftovers of deleted data can make it larger. On exFAT or FAT32 drives, or when you copy the folder elsewhere, it can take the full size (about 119 GiB for the 128 GB model).
+- **One UI backup → One UI reinstall → One UI restore was confirmed on a real tablet.** You may have to sign in to your Samsung or Google account again after a restore. Backing up and restoring ZUI should work in theory, but it has not been tried, so use it with care. Keep a separate copy of important files. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
+- The backup folder contains your personal data, so keep it somewhere safe. Restoring never writes to device identity, security key, lock state, boot firmware or partition table areas.
+- Before a restore the app compares the serial number stored in the tablet with the backup, and stops if it differs or can't be read. If a package would write to areas with security keys or device identity, such as `persist`, the app stops before anything is written.
+- The 9008 driver button at the top shows whether the driver is installed and can install it. The USB speed of the connected tablet is shown as well.
+- Packages with no file on GitHub or on your PC are no longer listed. Kernel Maker is not part of the Windows ZIP from 2.0 on.
+
+![First screen](flash.en.png)
 
 ## Getting started
 
 1. Download **TB371FC-Flash-Windows-x64.zip** from the [latest release](https://github.com/arkinu19/TB371FC-Flash/releases/latest). Extract the entire archive into a new folder where you have write access.
-2. Keep the `tools` and `driver` folders beside `TB371FC-Flash.exe` and run the executable. If the 9008 driver is missing, click the install button at the top and approve the Windows administrator prompt.
-3. Open the **Flash** tab. Check that the package matches your tablet and that you meet its installation requirements. You can download the files and verify their SHA-256 checksums before flashing. If GitHub does not have the files, provide the matching local ZIP or all parts of the split archive.
-4. Review the instructions and the risk of data loss, then type `TB371FC` to confirm. Use the same USB port when switching from ADB to EDL. In manual 9008 mode, confirm the detected COM port within 30 seconds.
+2. Keep the `profiles`, `tools` and `driver` folders beside `TB371FC-Flash.exe` and run the executable. If the 9008 driver is missing, install it from the connection step or **Settings** and approve the Windows administrator prompt.
+3. Choose a task on the first screen and pick the package that matches your tablet. You can download the files and verify their SHA-256 checksums before connecting the tablet. If GitHub does not have the files, provide the matching local ZIP or all parts of the split archive.
+4. Connect the tablet and tick every confirmation to enable the start button. To connect in 9008 mode by hand, follow the pictures and confirm that the detected COM port is your tablet.
 5. Keep USB connected and leave the app running while it writes to the tablet. After the transfer, check that the tablet boots. If the result is unclear, review `flash-*.log` in the download folder before trying again.
 
 ### Connection and transfer
