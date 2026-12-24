@@ -16,6 +16,23 @@
         "f75767c70992eed4990a7b017d52a0f7bf80dbb87acced843bb648f20ea547b6",
         "d0d71bc5a758719e9ba590dc8c72be53db38edcda975f2a4e65897e98bb9e056"
       ],
+      "images": {
+        "super_qfil_2.img": "659df9e8b6c85a1497ef7884046422ab09dc3fa4552c335de6cb8d3c1dd129ef",
+        "super_qfil_3.img": "d3970ef78586283086b402baf3c9af38fa52d8f6268708bd55244b915186fc22",
+        "super_qfil_4.img": "beb99af35909b686f7e0b02ec118626f07a3808932dbc36ceba6d4ca41cb5c3c",
+        "super_qfil_5.img": "1b3de7b96d123458ca34b2ede6fb1da66cd589c4fa976e824246bbab256c4fb4",
+        "super_qfil_6.img": "9aa582e69ee0262c96f34b460430c1f8b28faecff1c9671dbe64d02baaf09733",
+        "super_qfil_7.img": "9f312ec243046252dcb706850e306768d4bdbd6ab66002219b10f67f24a74f9c",
+        "super_qfil_8.img": "14ff45e8327837cd62cb75b8b0e8804c7b44ef69899268f553164c55d9560b7b",
+        "super_qfil_9.img": "265a9ac083e356024296d9ab47682bd1321e285be4520ece6d491830d8ffa8cc",
+        "super_qfil_1.img": "e9c6f52d4350688c5ca9652a06ef87572e475ffa0cdfac957b6df7170effc910",
+        "recovery.img": "b09152f46059aebe7d88830ccc2c13abec1674ff10b5d56be51395d8452a9b30",
+        "dtbo.img": "dfc018c74eb6aadb975cc3a5ad9c147d52db9bcf3f0e6c4e17fbbb38fe8d78be",
+        "boot.img": "8bbe316aee5d3e89deb5c91b0d6cb6625ab2ccc8970536a79a931e61cf9e86e6",
+        "vbmeta_system.img": "1ca2cc6f04780d1218547d27a1479122a8012c4b1d6170dbbc060e699770844f",
+        "vbmeta.img": "1f3e60229b688487c50af0113efbc391abe4fc310592205e9167807dbba8fa7a"
+      },
+      "vbmeta_digest": "ba024757d3f850e5c67cf55491b1c7a4f8a4c25a9384e50172040a5cad96054b",
       "title": "R12.2 + #60 · R5–R12 / Unknown · PC QA",
       "titles": {
         "ko": "R12.2 + #60 · 비루팅 · 일부 버전 검증",
@@ -41,6 +58,23 @@
         "a210c958db55013a34000c84504179312199277159262cb4b10f955c14cfb25a",
         "ae6648cf91382dac4880eb8d1090727c7ff113d32f921e06c2a1bc5c44700aca"
       ],
+      "images": {
+        "super_qfil_2.img": "47456f631c7c34c439c68d9cf4967c4b1c007f0b32cffde137cbf7f58f86dd91",
+        "super_qfil_3.img": "cbc26d8448196efa94cebd214d5a4f84b08b3e1e8356b816140096b046822ae5",
+        "super_qfil_4.img": "fe71260089306d1439fcfd4d525298637c064a1dcee97379cbf7fca721a63b36",
+        "super_qfil_5.img": "ec36b2b03fa69d77b71c2fc3c027a291aa26a7d79753257b1f943ed94f9185a0",
+        "super_qfil_6.img": "5f4c5d7c19b578b71f16a09116ae7ba1d750549b6da6ded7d7607484bb3d1d91",
+        "super_qfil_7.img": "9f312ec243046252dcb706850e306768d4bdbd6ab66002219b10f67f24a74f9c",
+        "super_qfil_8.img": "01a252369cfa391f8e7713c83c055c1f6c1e2ec8de5ffabd39188739c795fb26",
+        "super_qfil_9.img": "265a9ac083e356024296d9ab47682bd1321e285be4520ece6d491830d8ffa8cc",
+        "super_qfil_1.img": "e9c6f52d4350688c5ca9652a06ef87572e475ffa0cdfac957b6df7170effc910",
+        "recovery.img": "b09152f46059aebe7d88830ccc2c13abec1674ff10b5d56be51395d8452a9b30",
+        "dtbo.img": "dfc018c74eb6aadb975cc3a5ad9c147d52db9bcf3f0e6c4e17fbbb38fe8d78be",
+        "boot.img": "19a4b8484f3a9fe554eccba24c8286d3a29cacd3274f4f8e8217406180588d33",
+        "vbmeta_system.img": "5302a9b3dec305c98a747d2243defca8e5959641475ed3a60f73c455d769ea5b",
+        "vbmeta.img": "26b06e95d465c13fbf424291511c6a5b0ef70dd3e0050f290d357b5f1de03db7"
+      },
+      "vbmeta_digest": "fa0413cc2560e98348b7ca1d9d4b974f8b39b7f6ac0d5b6a78ed6ecd64ccbd62",
       "title": "R12 078 + #49 · R5–R12 / Unknown · PC QA",
       "titles": {
         "ko": "R12 078 + #49 · 비루팅 · 일부 버전 검증",

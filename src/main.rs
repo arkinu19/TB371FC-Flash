@@ -5,6 +5,7 @@ mod diagnostics;
 mod download;
 mod edl;
 mod flash_session;
+mod avb;
 mod force49;
 mod guard;
 mod force_layout;
@@ -550,9 +551,9 @@ fn flash(
             result?;
             slot_mark::complete(&tools, &target, root, dir, tx)?;
             if let Some(id) = force_id {
-                return flash_session::verify_force_boot(&id, force_transfer::release(p)?.digest, prompts, tx);
+                return flash_session::verify_force_boot(&id, &force_transfer::release(p)?.digest, prompts, tx);
             }
-            return Ok("R12 기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
+            return Ok("기록 검증 완료 · 재부팅 후 ROM과 커널을 확인하세요. 이전 ROM이 표시되면 안내서를 확인하세요.".into());
         }
         if kind(p) == "edl_delta" {
             flash_session::before_transfer(&target)?;

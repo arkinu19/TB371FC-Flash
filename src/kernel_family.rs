@@ -3,61 +3,22 @@ use super::*;
 
 const SIZE: usize = 16 * 4096;
 
-fn field(data: &[u8], pos: usize) -> Result<usize> {
-    let raw = data.get(pos..pos + 8).ok_or("Truncated AVB field")?;
-    let n = u64::from_be_bytes(raw.try_into()?);
-    if n > SIZE as u64 {
-        return Err("Invalid AVB field".into());
-    }
-    Ok(n as usize)
-}
-
 // Matches work/r11-4/policy/catalog.py family_fingerprint. The boot descriptor
 // changes with the kernel. Keep all other descriptors and the AVB public key.
 fn fingerprint(data: &[u8]) -> Result<String> {
-    if data.len() != SIZE || &data[..4] != b"AVB0" || data[120..124] != [0; 4] {
-        return Err("Invalid vbmeta_a header or flags".into());
+    if data.len() != SIZE {
+        return Err("Invalid vbmeta_a size".into());
     }
-    let auth = field(data, 12)?;
-    let aux_len = field(data, 20)?;
-    let aux = 256 + auth;
-    let limit = aux + aux_len;
-    let key = aux + field(data, 64)?;
-    let key_len = field(data, 72)?;
-    let mut pos = aux + field(data, 96)?;
-    let end = pos + field(data, 104)?;
-    if auth == 0
-        || aux_len == 0
-        || limit > SIZE
-        || key_len == 0
-        || key + key_len > limit
-        || end > limit
-        || (pos < key + key_len && key < end)
-    {
-        return Err("Invalid vbmeta_a auxiliary data".into());
-    }
+    let image = avb::parse(data)?;
     let mut sha = Sha256::new();
-    sha.update(&data[key..key + key_len]);
+    sha.update(image.key);
     let mut boots = 0;
-    while pos < end {
-        if pos + 16 > end {
-            return Err("Truncated AVB descriptor".into());
-        }
-        let len = 16 + field(data, pos + 8)?;
-        if len % 8 != 0 || pos + len > end {
-            return Err("Invalid AVB descriptor".into());
-        }
-        let d = &data[pos..pos + len];
-        if len >= 136
-            && d[..8] == 2u64.to_be_bytes()
-            && d[56..60] == 4u32.to_be_bytes()
-            && &d[132..136] == b"boot"
-        {
+    for d in image.rows {
+        if avb::hash_row(d).is_some_and(|h| h.name == b"boot") {
             boots += 1;
         } else {
             sha.update(d);
         }
-        pos += len;
     }
     if boots != 1 {
         return Err("Expected one boot hash descriptor".into());

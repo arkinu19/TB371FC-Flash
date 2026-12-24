@@ -142,7 +142,7 @@ fn name_is(raw: &[u8], name: &str) -> bool {
     raw.starts_with(name.as_bytes()) && raw[name.len()..].iter().all(|&x| x == 0)
 }
 
-fn logical(data: &[u8]) -> Check {
+pub(super) fn logical(data: &[u8]) -> Check {
     if data.len() != 99 * 4096 {
         return Err("LP read length".into());
     }
@@ -248,8 +248,77 @@ pub(super) fn validate(gpt0: &[u8], gpt4: &[u8], lp: &[u8]) -> Result<(), String
     logical(lp)
 }
 
+/// Logical partition metadata as an R12 or later package carries it.
+#[cfg(test)]
+pub(super) fn sample() -> Vec<u8> {
+    let mut data = vec![0; 99 * 4096];
+    let put32 = |b: &mut [u8], at: usize, n: u32| b[at..at + 4].copy_from_slice(&n.to_le_bytes());
+    let put64 = |b: &mut [u8], at: usize, n: u64| b[at..at + 8].copy_from_slice(&n.to_le_bytes());
+    let mut geom = [0; 52];
+    for (at, n) in [(0, 0x616c4467), (4, 52), (40, 65536), (44, 3), (48, 4096)] {
+        put32(&mut geom, at, n);
+    }
+    let sum = digest(&geom, 8);
+    geom[8..40].copy_from_slice(&sum);
+    data[4096..4148].copy_from_slice(&geom);
+    data[8192..8244].copy_from_slice(&geom);
+
+    let mut t = [0; 592];
+    let parts = ["system_a", "vendor_a", "odm_a", "system_b", "vendor_b", "odm_b"];
+    for (i, name) in parts.into_iter().enumerate() {
+        let row = &mut t[i * 52..];
+        row[..name.len()].copy_from_slice(name.as_bytes());
+        let used = i < 3;
+        for (at, n) in [(36, 1), (40, i.min(3) as u32), (44, used.into()), (48, 2 - u32::from(used))] {
+            put32(row, at, n);
+        }
+    }
+    for (i, (len, start)) in [(21217280, 2048), (1998848, 21219328), (2144, 23218176)].into_iter().enumerate() {
+        put64(&mut t, 312 + i * 24, len);
+        put64(&mut t, 324 + i * 24, start);
+    }
+    let groups = ["default", "qti_dynamic_partitions_a", "qti_dynamic_partitions_b"];
+    for (i, name) in groups.into_iter().enumerate() {
+        t[384 + i * 48..][..name.len()].copy_from_slice(name.as_bytes());
+        put64(&mut t, 424 + i * 48, if i == 0 { 0 } else { 12876513280 });
+    }
+    put64(&mut t, 528, 2048);
+    put32(&mut t, 536, 1048576);
+    put64(&mut t, 544, 12884901888);
+    t[552..557].copy_from_slice(b"super");
+
+    let mut h = [0; 256];
+    for (at, n) in [(0, 0x414c5030), (4, 0x0002000a), (8, 256), (44, 592)] {
+        put32(&mut h, at, n);
+    }
+    for (i, n) in [0, 6, 52, 312, 3, 24, 384, 3, 48, 528, 1, 64].into_iter().enumerate() {
+        put32(&mut h, 80 + i * 4, n);
+    }
+    h[128] = 1;
+    h[48..80].copy_from_slice(&Sha256::digest(t));
+    let sum = digest(&h, 12);
+    h[12..44].copy_from_slice(&sum);
+    for slot in 0..6 {
+        let at = 12288 + slot * 65536;
+        data[at..at + 256].copy_from_slice(&h);
+        data[at + 256..at + 848].copy_from_slice(&t);
+    }
+    data
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sample_layout_is_checked_closely() {
+        let good = super::sample();
+        logical(&good).unwrap();
+        // The first copy, both geometries and the last copy: no byte may differ.
+        for at in [4096, 4110, 8192, 12288, 12300, 12416, 12544, 12856, 13072, 12288 + 65536 * 5 + 847] {
+            let mut bad = good.clone();
+            bad[at] ^= 1;
+            assert!(logical(&bad).is_err(), "{at}");
+        }
+    }
     use super::*;
     use std::{fs, path::Path};
 

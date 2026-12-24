@@ -10,6 +10,12 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## New in v2.0.1: forced update list
+
+- Forced updates now come from the GitHub list, so a new one shows up without updating Flash.
+- Before writing, the app checks the image hashes, the partition layout and that the kernel and boot images belong together. If anything does not fit, it stops before the tablet is written. The places and sizes to write are fixed in the app.
+- Without an internet connection, only the R12 078 and R12.2 packages already on your PC are listed.
+
 ## New in v2.0: guided screens and full device backup
 
 - Choose a task on the first screen. The app then walks you through the download, the connection, the final checks and the installation. Pictures show how to connect in 9008 mode.

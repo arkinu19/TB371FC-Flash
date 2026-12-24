@@ -1,4 +1,14 @@
-TB371FC Flash v2.0.0 / Windows x64
+TB371FC Flash v2.0.1 / Windows x64
+
+## v2.0.1 강제 업데이트 목록
+
+강제 업데이트 목록을 GitHub에서 받아옵니다. 새 강제 업데이트가 올라오면 Flash를 업데이트하지 않아도 목록에 표시됩니다.
+쓰기 전에 패키지의 이미지 해시, 파티션 구성과 커널·부팅 이미지가 서로 맞는지 확인하고, 맞지 않으면 태블릿에 쓰지 않고 멈춥니다. 쓰는 위치와 크기는 앱에 고정되어 있습니다.
+인터넷에 연결하지 않았을 때는 PC에 받아 둔 R12 078과 R12.2 패키지만 목록에 표시됩니다.
+
+Forced updates now come from the GitHub list, so a new one shows up without updating Flash.
+Before writing, the app checks the image hashes, the partition layout and that the kernel and boot images belong together. If anything does not fit, it stops before the tablet is written. The places and sizes to write are fixed in the app.
+Without an internet connection, only the R12 078 and R12.2 packages already on your PC are listed.
 
 ## v2.0 새 화면과 기기 전체 백업
 
@@ -57,21 +67,21 @@ ROM과 커널의 버전은 별개입니다. 커널만 설치할 때 강제 업�
 R5~R12 및 Unknown 중 지원되는 두 가지 파티션 배치와 정상 부팅한 활성 A 슬롯만 허용합니다.
 기존 KernelSU와 WQDB 구성은 선택한 패키지의 일반 비루팅 커널로 교체됩니다. 진행 중인 OTA 설치와 복원을 마치세요.
 강제 업데이트 → 목록 선택 → 다운로드 및 검증 → EDL 플래싱 시작 순서로 진행합니다.
-패키지는 목록에서 별도로 받습니다. 오프라인에서는 packages 폴더에 해당 ZIP 또는 6개 조각을 넣고 강제 업데이트를 여세요.
+패키지는 목록에서 별도로 받습니다. R12 078과 R12.2는 오프라인에서도 packages 폴더에 해당 ZIP 또는 6개 조각을 넣고 강제 업데이트를 열면 표시됩니다.
 앱과 패키지가 같은 드라이브라면 다운로드 전 52 GiB 이상의 여유를 권장합니다. 압축 해제 후 앱 드라이브에 25 GiB가 필요합니다.
 9008 수동 연결은 모델을 자동으로 확인할 수 없습니다. TB371FC 한 대만 연결하세요.
 원본 파티션은 자동 백업되지 않습니다. 중요한 자료는 PC 등에 직접 백업하세요.
 설치 이미지 준비 후 한 번 더 확인하면 쓰기를 시작합니다. 완료까지 USB 연결과 전원을 유지하세요.
 기록 후 전체 구간을 다시 읽어 검증합니다. 오류 시 초기화하지 말고 Recovery49 작업 파일과 로그를 보존하세요. 성공하거나 쓰기 전에 멈추면 작업 파일은 자동으로 지웁니다.
 ADB로 시작하면 최대 3분간 부팅을 확인합니다. 수동 연결은 직접 부팅과 개인 파일을 확인하세요.
-R12 기록과 부팅 확인 후에도 이전 ROM이 표시될 때만 이전 OTA 패치 제거를 선택하세요.
+기록과 부팅 확인 후에도 이전 ROM이 표시될 때만 이전 OTA 패치 제거를 선택하세요.
 기본 사용자로 잠금을 풀고 OTA 폴더의 대기 ZIP을 옮겨야 합니다. 모든 기존 OTA 패치가 제거됩니다.
-R12가 표시되거나 Unknown만 표시되면 제거 창을 닫으세요. 제거 요청 후 재부팅하면 ROM과 커널을 다시 확인하세요.
+새 ROM이 표시되거나 Unknown만 표시되면 제거 창을 닫으세요. 제거 요청 후 재부팅하면 ROM과 커널을 다시 확인하세요.
 
 Checked on some versions only. Data is normally kept, but a tablet that was not checked may need a reset, so back up first.
 Force update replaces the system and kernel with the standard nonroot kernel of the chosen package. Keep USB connected.
 Original partitions are not backed up automatically. Verify boot, personal data and ROM after reboot.
-Remove previous OTA patches only when an older ROM still appears after verified R12 boot.
+Remove previous OTA patches only when an older ROM still appears after the new ROM was confirmed to start.
 
 ## v1.4.3 커널 버전과 설치 기반
 

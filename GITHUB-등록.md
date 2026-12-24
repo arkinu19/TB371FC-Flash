@@ -1,8 +1,20 @@
-# TB371FC Flash v2.0.0 등록 안내
+# TB371FC Flash v2.0.1 등록 안내
 
-## R12 강제 업데이트
+## 강제 업데이트
 
-강제 업데이트 패키지는 공개 릴리스에서 별도로 받습니다. Flash가 허용한 R12 078 + #49와 R12.2 + #60 비루팅 조합만 사용하세요. 원본 파티션은 자동 백업되지 않습니다. 기록 전에 개인 자료를 별도로 백업하세요. 일부 버전에서만 검증되었습니다. 원칙적으로 데이터는 삭제되지 않지만 검증하지 않은 기기는 초기화가 필요할 수도 있습니다.
+2.0.1부터 GitHub 릴리스에 올린 강제 업데이트가 Flash 업데이트 없이 목록에 표시됩니다. 2.0.0 이하는 R12 078 + #49와 R12.2 + #60만 표시합니다.
+
+```powershell
+python -X utf8 register_rom.py .\TB371FC_R13_Force70.zip .\release-force --title "R13 + #70 · Nonroot"
+```
+
+- ZIP의 최상위 폴더는 `tb371fc-force49`이고, `image` 폴더에 이미지 14개와 `rawprogram_force49.xml`이 있어야 합니다. 이 이름은 형식 이름이라 커널 번호와 상관없이 그대로 씁니다. 등록 도구가 이 폴더 이름을 보고 강제 업데이트로 처리합니다.
+- 이미지 14개의 크기와 쓰는 위치는 R12.2와 같아야 합니다. 앱에 고정된 값이라 다르면 등록 도구와 앱이 모두 거절합니다.
+- 등록 도구가 `images`(이미지별 SHA-256)와 `vbmeta_digest`(정상 부팅 때 `ro.boot.vbmeta.digest` 값)를 ZIP에서 계산해 `tb371fc-flash-v1.json`에 넣습니다. 직접 적을 필요가 없습니다.
+- 앱은 쓰기 전에 `super_qfil_1.img`의 파티션 구성을 확인하고, `boot`·`dtbo`·`recovery`·`vbmeta_system`이 `vbmeta.img`와 맞는지 대조합니다.
+- 목록에서는 파일 이름의 `R13` 같은 버전으로 최신순 정렬합니다. 언어별 이름은 `titles`에 ko, en, ja, zh-CN, zh-TW, vi, ru로 추가할 수 있습니다.
+- 화면에서 비루팅 커널로 바뀐다고 안내하므로 비루팅 패키지만 등록하세요.
+- 원본 파티션은 자동 백업되지 않습니다. 일부 버전에서만 검증되었습니다. 원칙적으로 데이터는 삭제되지 않지만 검증하지 않은 기기는 초기화가 필요할 수도 있습니다.
 
 ## v1.4.3 커널 버전과 설치 기반
 
@@ -20,6 +32,7 @@
 | 시스템 재설치 | edl_full | image 폴더에 rawprogram0~5.xml 및 patch0~5.xml. 데이터 삭제 가능 |
 | 업데이트 EDL 플래싱 | edl_delta | image/bases_manifest.json 및 기반별 이미지와 XML. vbmeta_system 해시로 적용 경로 선택 |
 | 업데이트 EDL 플래싱 | edl_update | 지정한 rawprogram XML 한 개와 필요한 경우 patch4.xml |
+| 강제 업데이트 | edl_force49 | tb371fc-force49/image 폴더에 이미지 14개. images와 vbmeta_digest 필요 |
 | 커널 설치 | kernel_edl | 서명된 KMI와 일치하는 KOTA에서 만든 EDL 패키지 |
 
 ## 등록 파일 만들기

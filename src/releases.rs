@@ -164,8 +164,8 @@ fn parse_inner(data: &Value, local: bool) -> Result<Vec<Value>> {
 
 pub fn label(p: &Value, lang: usize) -> &str {
     let keys = ["ko", "en", "ja", "zh-CN", "zh-TW", "vi", "ru"];
-    // A pinned package keeps the words of this app, whatever its release says.
-    let p = force_catalog::release(p).map_or(p, |at| &force_catalog::entries()[at]);
+    // The first two force updates keep the words of this app.
+    let p = force_catalog::known(p).unwrap_or(p);
     keys.get(lang)
         .and_then(|k| p["titles"][k].as_str())
         .or_else(|| p["title"].as_str())
@@ -595,8 +595,14 @@ mod tests {
     }
     #[test]
     fn force49_release_requires_every_verified_part() {
-        let bytes = include_bytes!("force49_catalog.json");
-        let row = &parse(&serde_json::from_slice(bytes).unwrap()).unwrap()[0];
+        // A package this app has never seen, listed with its image hashes.
+        let mut list: Value = serde_json::from_str(include_str!("force49_catalog.json")).unwrap();
+        list["packages"].as_array_mut().unwrap().truncate(1);
+        list["packages"][0]["file"] = "TB371FC_R13_Force70.zip".into();
+        list["packages"][0]["parts"][0] = "a".repeat(64).into();
+        let bytes = &serde_json::to_vec(&list).unwrap();
+        let row = &parse(&list).unwrap()[0];
+        assert!(force_catalog::known(row).is_none());
         let mut r = release(row,bytes);
         let assets = r["assets"].as_array_mut().unwrap();
         assets.remove(0);

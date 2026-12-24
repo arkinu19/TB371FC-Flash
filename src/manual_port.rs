@@ -62,8 +62,8 @@ impl Prompt {
                 return;
             }
             if self.port.is_empty() {
-                text(ui,"R12 · OTA",21.,TEXT,true);
-                notice(ui,Tone::Warn,"",&tr("이전 ROM이 표시될 때만 진행하세요. 모든 기존 OTA 패치가 제거됩니다. 설치와 복원을 끝내고 대기 ZIP을 옮긴 뒤 잠금을 해제하세요. R12 또는 Unknown만 표시되면 닫으세요."));
+                text(ui,"OTA",21.,TEXT,true);
+                notice(ui,Tone::Warn,"",&tr("이전 ROM이 표시될 때만 진행하세요. 모든 기존 OTA 패치가 제거됩니다. 설치와 복원을 끝내고 대기 ZIP을 옮긴 뒤 잠금을 해제하세요. 새 ROM 또는 Unknown만 표시되면 닫으세요."));
                 check(ui,&mut self.cleanup_ack,&tr("이전 ROM 표시를 확인했고 OTA 패치 제거에 동의합니다."));
             } else if self.force_write {
                 text(ui,tr("강제 업데이트 기록 확인"),21.,TEXT,true);

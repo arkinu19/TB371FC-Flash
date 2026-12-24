@@ -1,4 +1,5 @@
-//! Fixed sector map with pinned images per release. Never accept a package-supplied XML.
+//! Fixed sector map. The list says which images are meant, never where they go:
+//! a package-supplied XML or position is not accepted.
 use super::*;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
@@ -110,64 +111,49 @@ const PLAN: [Row; 14] = [
         16,
     ),
 ];
-/// One pinned build. Only the images differ, the sector map is shared.
+/// What a package of the list has to look like. Only the images differ, the
+/// sector map is shared.
 pub(super) struct Release {
-    images: [&'static str; 14],
+    images: Vec<String>,
     /// ro.boot.vbmeta.digest after a normal start.
-    pub digest: &'static str,
+    pub digest: String,
 }
-/// Same order as force49_catalog.json. Hashes follow the order of PLAN.
-pub(super) const RELEASES: [Release; 2] = [
-    // R12.2 / #60
-    Release {
-        images: [
-            "659df9e8b6c85a1497ef7884046422ab09dc3fa4552c335de6cb8d3c1dd129ef",
-            "d3970ef78586283086b402baf3c9af38fa52d8f6268708bd55244b915186fc22",
-            "beb99af35909b686f7e0b02ec118626f07a3808932dbc36ceba6d4ca41cb5c3c",
-            "1b3de7b96d123458ca34b2ede6fb1da66cd589c4fa976e824246bbab256c4fb4",
-            "9aa582e69ee0262c96f34b460430c1f8b28faecff1c9671dbe64d02baaf09733",
-            "9f312ec243046252dcb706850e306768d4bdbd6ab66002219b10f67f24a74f9c",
-            "14ff45e8327837cd62cb75b8b0e8804c7b44ef69899268f553164c55d9560b7b",
-            "265a9ac083e356024296d9ab47682bd1321e285be4520ece6d491830d8ffa8cc",
-            "e9c6f52d4350688c5ca9652a06ef87572e475ffa0cdfac957b6df7170effc910",
-            "b09152f46059aebe7d88830ccc2c13abec1674ff10b5d56be51395d8452a9b30",
-            "dfc018c74eb6aadb975cc3a5ad9c147d52db9bcf3f0e6c4e17fbbb38fe8d78be",
-            "8bbe316aee5d3e89deb5c91b0d6cb6625ab2ccc8970536a79a931e61cf9e86e6",
-            "1ca2cc6f04780d1218547d27a1479122a8012c4b1d6170dbbc060e699770844f",
-            "1f3e60229b688487c50af0113efbc391abe4fc310592205e9167807dbba8fa7a",
-        ],
-        digest: "ba024757d3f850e5c67cf55491b1c7a4f8a4c25a9384e50172040a5cad96054b",
-    },
-    // R12 078 / #49
-    Release {
-        images: [
-            "47456f631c7c34c439c68d9cf4967c4b1c007f0b32cffde137cbf7f58f86dd91",
-            "cbc26d8448196efa94cebd214d5a4f84b08b3e1e8356b816140096b046822ae5",
-            "fe71260089306d1439fcfd4d525298637c064a1dcee97379cbf7fca721a63b36",
-            "ec36b2b03fa69d77b71c2fc3c027a291aa26a7d79753257b1f943ed94f9185a0",
-            "5f4c5d7c19b578b71f16a09116ae7ba1d750549b6da6ded7d7607484bb3d1d91",
-            "9f312ec243046252dcb706850e306768d4bdbd6ab66002219b10f67f24a74f9c",
-            "01a252369cfa391f8e7713c83c055c1f6c1e2ec8de5ffabd39188739c795fb26",
-            "265a9ac083e356024296d9ab47682bd1321e285be4520ece6d491830d8ffa8cc",
-            "e9c6f52d4350688c5ca9652a06ef87572e475ffa0cdfac957b6df7170effc910",
-            "b09152f46059aebe7d88830ccc2c13abec1674ff10b5d56be51395d8452a9b30",
-            "dfc018c74eb6aadb975cc3a5ad9c147d52db9bcf3f0e6c4e17fbbb38fe8d78be",
-            "19a4b8484f3a9fe554eccba24c8286d3a29cacd3274f4f8e8217406180588d33",
-            "5302a9b3dec305c98a747d2243defca8e5959641475ed3a60f73c455d769ea5b",
-            "26b06e95d465c13fbf424291511c6a5b0ef70dd3e0050f290d357b5f1de03db7",
-        ],
-        digest: "fa0413cc2560e98348b7ca1d9d4b974f8b39b7f6ac0d5b6a78ed6ecd64ccbd62",
-    },
-];
-pub(super) fn release(p: &Value) -> Result<&'static Release> {
-    super::force_catalog::release(p)
-        .and_then(|i| RELEASES.get(i))
-        .ok_or_else(|| "Unknown force package".into())
+pub(super) fn release(p: &Value) -> Result<Release> {
+    let sha = |v: &Value| v.as_str().filter(|s| releases::sha_text(s)).map(str::to_owned);
+    let read = || {
+        let p = force_catalog::details(p)?;
+        let images = p["images"].as_object().filter(|m| m.len() == PLAN.len())?;
+        Some(Release {
+            images: PLAN.iter().map(|r| sha(images.get(r.0)?)).collect::<Option<_>>()?,
+            digest: sha(&p["vbmeta_digest"])?,
+        })
+    };
+    read().ok_or_else(|| "Unknown force package".into())
 }
 impl Release {
-    fn rows(&self) -> impl Iterator<Item = (&'static str, u64, &'static str)> + '_ {
-        PLAN.iter().zip(self.images).map(|(r, h)| (r.0, r.4, h))
+    fn rows(&self) -> impl Iterator<Item = (&'static str, u64, &str)> + '_ {
+        PLAN.iter().zip(&self.images).map(|(r, h)| (r.0, r.4, h.as_str()))
     }
+}
+/// The list only says which files are meant. Whether they belong together, and
+/// whether the tablet can start from them, is read from the files themselves.
+fn coherent(dir: &Path, digest: &str) -> Result<()> {
+    let read = |name: &str| fs::read(dir.join(name));
+    let check = || -> Result<()> {
+        force_layout::logical(&read("super_qfil_1.img")?)?;
+        let (main, system) = (read("vbmeta.img")?, read("vbmeta_system.img")?);
+        let (main, system) = (avb::parse(&main)?, avb::parse(&system)?);
+        main.chain("vbmeta_system", &system)?;
+        for part in ["boot", "dtbo", "recovery"] {
+            main.image(part, &read(&format!("{part}.img"))?)?;
+        }
+        let all = Sha256::new().chain_update(main.signed).chain_update(system.signed);
+        if format!("{:x}", all.finalize()) != digest {
+            return Err("vbmeta digest".into());
+        }
+        Ok(())
+    };
+    check().map_err(|e| format!("강제 업데이트 패키지 구성 오류 · {e}").into())
 }
 
 fn locked(path: &Path) -> Result<File> {
@@ -244,7 +230,7 @@ pub(super) fn validate(p: &Value, image: &Path, ctl: &prewrite::Control) -> Resu
         }
         pin_checked(&image.join(name), Some(n * 4096), expected, Some(ctl))?;
     }
-    Ok(())
+    coherent(image, &release.digest)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -419,7 +405,7 @@ pub(super) fn apply(
         .tempdir_in(recovery_dir()?)?
         .keep();
     let session = Session {
-        release,
+        release: &release,
         root: &root,
         target,
         tx,
@@ -486,44 +472,83 @@ mod tests {
             assert_eq!(mode.xml().matches("<read ").count(), mode.rows().len());
         }
     }
-    #[test]
-    #[ignore = "requires both extracted image sets, offline only"]
-    fn verify_force_images() {
-        let r122 = std::env::var_os("TB371FC_FORCE").unwrap();
-        let sets = [Path::new(&r122), Path::new("../r12-force49/image")];
-        thread::scope(|s| {
-            for (release, dir) in RELEASES.iter().zip(sets) {
-                s.spawn(move || {
-                    check_images(release, dir).unwrap();
-                    // The digest the tablet reports is made from these two images.
-                    let trim = |name: &str| {
-                        let b = fs::read(dir.join(name)).unwrap();
-                        let n = |i: usize| u64::from_be_bytes(b[i..i + 8].try_into().unwrap());
-                        b[..256 + (n(12) + n(20)) as usize].to_vec()
-                    };
-                    let all = [trim("vbmeta.img"), trim("vbmeta_system.img")].concat();
-                    assert_eq!(format!("{:x}", Sha256::digest(all)), release.digest);
-                });
-            }
-        });
+    /// A small set that hangs together the way a real one does.
+    fn images(dir: &Path) -> String {
+        let write = |name: &str, data: &[u8]| fs::write(dir.join(name), data).unwrap();
+        write("super_qfil_1.img", &force_layout::sample());
+        let parts = ["boot", "dtbo", "recovery"].map(|n| (n, n.repeat(40).into_bytes()));
+        for (name, data) in &parts {
+            write(&format!("{name}.img"), data);
+        }
+        let system = avb::sample(&[], None);
+        let main = avb::sample(&parts, Some("vbmeta_system"));
+        write("vbmeta_system.img", &system);
+        write("vbmeta.img", &main);
+        let signed = |b: &[u8]| avb::parse(b).unwrap().signed.to_vec();
+        format!("{:x}", Sha256::digest([signed(&main), signed(&system)].concat()))
     }
     #[test]
-    fn releases_match_the_catalog() {
-        let rows = super::super::force_catalog::entries();
-        assert_eq!(rows.len(), RELEASES.len());
-        for (row, tag) in rows.iter().zip(["R12.2 + #60", "R12 078 + #49"]) {
-            assert!(row["title"].as_str().unwrap().starts_with(tag));
-            assert!(release(row).is_ok());
+    fn images_must_belong_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let digest = images(dir.path());
+        let why = |digest: &str| match coherent(dir.path(), digest) {
+            Ok(()) => String::new(),
+            Err(e) => e.to_string(),
+        };
+        assert_eq!(why(&digest), "");
+        assert!(why(&"0".repeat(64)).contains("vbmeta digest"));
+        // A kernel of another build, or any other file that does not fit.
+        for (name, word) in [
+            ("boot.img", "boot"),
+            ("dtbo.img", "dtbo"),
+            ("recovery.img", "recovery"),
+            ("super_qfil_1.img", "LP"),
+            ("vbmeta.img", ""),
+            ("vbmeta_system.img", ""),
+        ] {
+            let path = dir.path().join(name);
+            let good = fs::read(&path).unwrap();
+            let mut bad = good.clone();
+            let at = if name.starts_with("super") { 12300 } else { 30 };
+            bad[at] ^= 1;
+            fs::write(&path, bad).unwrap();
+            let found = why(&digest);
+            assert!(found.contains("구성 오류") && found.contains(word), "{name}: {found}");
+            fs::write(&path, good).unwrap();
         }
+        assert_eq!(why(&digest), "");
+    }
+    #[test]
+    #[ignore = "requires an extracted force package and its list, offline only"]
+    fn verify_force_images() {
+        let dir = PathBuf::from(std::env::var_os("TB371FC_FORCE").unwrap());
+        let list = fs::read(std::env::var_os("TB371FC_FORCE_LIST").unwrap()).unwrap();
+        for p in releases::parse(&serde_json::from_slice(&list).unwrap()).unwrap() {
+            let release = release(&p).unwrap();
+            check_images(&release, &dir).unwrap();
+            coherent(&dir, &release.digest).unwrap();
+            assert!(coherent(&dir, &"0".repeat(64)).is_err());
+        }
+    }
+    #[test]
+    fn a_list_entry_names_every_image() {
+        let row = &force_catalog::entries()[0];
+        assert_eq!(release(row).unwrap().rows().count(), 14);
         assert!(release(&serde_json::json!({})).is_err());
-        let mut all = std::collections::HashSet::new();
-        for r in &RELEASES {
-            assert!(r.images.iter().chain([&r.digest]).all(|h| h.len() == 64));
-            assert!(all.insert(r.digest));
+        let mut bad = Vec::new();
+        for (name, value) in [("boot.img", Value::Null), ("boot.img", "A".repeat(64).into()), ("extra.img", "a".repeat(64).into())] {
+            let mut p = row.clone();
+            p["images"][name] = value;
+            bad.push(p);
         }
-        // boot, vbmeta_system and vbmeta must never be shared between releases.
-        for i in [11, 12, 13] {
-            assert_ne!(RELEASES[0].images[i], RELEASES[1].images[i]);
+        let mut p = row.clone();
+        p["images"].as_object_mut().unwrap().remove("vbmeta.img");
+        bad.push(p);
+        for key in ["images", "vbmeta_digest"] {
+            let mut p = row.clone();
+            p[key] = Value::Null;
+            bad.push(p);
         }
+        assert!(bad.iter().all(|p| release(p).is_err()));
     }
 }

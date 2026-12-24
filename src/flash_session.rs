@@ -198,14 +198,14 @@ fn force_booted(id: &str, digest: &str) -> bool {
 }
 
 pub fn verify_force_boot(id:&str, digest:&str, prompts:&Sender<manual_port::Prompt>, tx:&Tx) -> Result<String> {
-    note(tx,0.99,"R12 부팅 확인 중");
+    note(tx,0.99,"새 ROM 부팅 확인 중");
     let until = std::time::Instant::now() + Duration::from_secs(180);
     while std::time::Instant::now() < until {
         thread::sleep(Duration::from_secs(5));
         if !force_booted(id, digest) { continue; }
-        note(tx,0.99,"R12 부팅 확인 완료");
+        note(tx,0.99,"새 ROM 부팅 확인 완료");
         if !manual_port::offer_cleanup(prompts) {
-            return Ok("R12 부팅 확인 완료".into());
+            return Ok("새 ROM 부팅 확인 완료".into());
         }
         let shell = |s:&str| adb(&["-s",id,"shell",s]);
         if !force_booted(id, digest) || shell("am get-current-user")? != "0"

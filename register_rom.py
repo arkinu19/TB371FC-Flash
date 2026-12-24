@@ -11,6 +11,30 @@ def token(s, limit):
     return (len(s) <= limit and '..' not in s and
             re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]*[a-zA-Z0-9]', s))
 
+# Name and 4096-byte sectors of every image Flash writes in a force update. The
+# places are fixed in the app, so a package needs exactly these sizes.
+FORCE_ROOT = 'tb371fc-force49'
+FORCE_IMAGES = dict([(f'super_qfil_{i}.img', 393216) for i in range(2, 9)] + [
+    ('super_qfil_9.img', 149772), ('super_qfil_1.img', 99), ('recovery.img', 25600), ('dtbo.img', 6144),
+    ('boot.img', 24576), ('vbmeta_system.img', 1), ('vbmeta.img', 16)])
+
+def signed_part(data):
+    """The bytes of a vbmeta image that count for ro.boot.vbmeta.digest."""
+    require(data[:4] == b'AVB0', 'Invalid vbmeta image')
+    end = 256 + int.from_bytes(data[12:20], 'big') + int.from_bytes(data[20:28], 'big')
+    require(256 < end <= len(data), 'Invalid vbmeta image')
+    return data[:end]
+
+def force(z, folder):
+    """Hashes for the list, read from the images in the package."""
+    images = {}
+    for name, sectors in FORCE_IMAGES.items():
+        require(z.getinfo(folder + name).file_size == sectors * 4096, f'Wrong size: {name}')
+        with z.open(folder + name) as f:
+            images[name] = hashlib.file_digest(f, 'sha256').hexdigest()
+    both = b''.join(signed_part(z.read(folder + n)) for n in ('vbmeta.img', 'vbmeta_system.img'))
+    return dict(images=images, vbmeta_digest=hashlib.sha256(both).hexdigest())
+
 def stage(src, dest, title, lun, program, patch):
     require(token(src.name, 140) and src.suffix == '.zip', 'Use a simple ASCII .zip filename')
     require(0 < src.stat().st_size <= 32 << 30, 'Unsupported package size')
@@ -30,6 +54,10 @@ def stage(src, dest, title, lun, program, patch):
             item['kind']='edl_full'
             if lun:
                 item['boot_lun']=1
+        elif root == FORCE_ROOT:
+            require(not lun and not program and not patch, 'A force update has fixed places')
+            require({'rawprogram_force49.xml', *FORCE_IMAGES} <= files, 'Incomplete force package')
+            item.update(kind='edl_force49', **force(z, root+'/image/'))
         elif 'bases_manifest.json' in files:
             require(not lun and not program and not patch, 'Multi-base deltas cannot override routing')
             item['kind']='edl_delta'

@@ -90,7 +90,7 @@
 @c_cable|시작하면 끝날 때까지 케이블을 뽑거나 앱을 닫지 마세요.|Once it starts, don't unplug the cable or close the app until it ends.|開始したら、終わるまでケーブルを抜いたりアプリを閉じたりしないでください。|开始后，完成前请勿拔线或关闭应用。|開始後，完成前請勿拔線或關閉應用程式。|Khi đã bắt đầu, đừng rút cáp hoặc đóng ứng dụng đến khi xong.|После начала не отключайте кабель и не закрывайте приложение до конца.
 @base_q|마지막으로 전체 설치한 시스템은 무엇인가요?|Which system did you last install in full?|最後に全体インストールしたシステムはどれですか。|上次完整安装的是哪个系统？|上次完整安裝的是哪個系統？|Lần cài đầy đủ gần nhất là hệ thống nào?|Какую систему вы устанавливали полностью в последний раз?
 @base_r93|R9.3 · R10 이상 일반|R9.3 · R10 and later|R9.3 · R10 以降の通常版|R9.3 · R10 及以上普通版|R9.3 · R10 以上一般版|R9.3 · R10 trở lên|R9.3 · R10 и новее
-@base_r93_sub|r93 · R12 강제 업데이트 뒤에도|r93 · also after the R12 forced update|r93 · R12 の強制アップデート後も|r93 · R12 强制更新后也选此项|r93 · R12 強制更新後也選此項|r93 · cả sau khi buộc cập nhật R12|r93 · также после принудительного обновления R12
+@base_r93_sub|r93 · 강제 업데이트 뒤에도|r93 · also after a forced update|r93 · 強制アップデート後も|r93 · 强制更新后也选此项|r93 · 強制更新後也選此項|r93 · cả sau khi buộc cập nhật|r93 · также после принудительного обновления
 @base_r113|R11.3 WQDB 전용|R11.3 WQDB only|R11.3 WQDB 専用|R11.3 WQDB 专用|R11.3 WQDB 專用|Chỉ R11.3 WQDB|Только R11.3 WQDB
 @base_r113_sub|r113 · WQDB로 설치했을 때만|r113 · only if you installed WQDB|r113 · WQDB を入れた場合のみ|r113 · 仅在安装过 WQDB 时|r113 · 僅在安裝過 WQDB 時|r113 · chỉ khi đã cài WQDB|r113 · только если ставили WQDB
 @base_other|{} 기반|Based on {}|{} ベース|基于 {}|基於 {}|Dựa trên {}|На основе {}
@@ -170,7 +170,7 @@
 @backup_sub|시스템, 앱, 설정을 섹터 단위 이미지로 저장해요|Saves the system, apps and settings as a sector image|システム、アプリ、設定をセクター単位のイメージで保存|将系统、应用和设置保存为扇区级镜像|將系統、應用程式和設定儲存為磁區級映像|Lưu hệ thống, ứng dụng, cài đặt thành ảnh theo sector|Посекторный образ всей системы на ПК
 @boot|부트로더 언락 · 리락|Unlock or relock the bootloader|ブートローダーのアンロック · 再ロック|引导程序解锁 · 锁定|開機載入程式解鎖 · 鎖定|Mở khóa · khóa bootloader|Разблокировка · блокировка загрузчика
 @boot_sub|잠금 상태를 바꾸면 데이터가 지워져요|Changing the lock erases all data|ロック状態を変えるとデータが消えます|更改锁定状态会清除数据|變更鎖定狀態會清除資料|Đổi trạng thái khóa sẽ xóa dữ liệu|Смена блокировки стирает данные
-@force|강제 업데이트 · R12|Forced update · R12|強制アップデート · R12|强制更新 · R12|強制更新 · R12|Buộc cập nhật · R12|Принудительное обновление · R12
+@force|강제 업데이트|Forced update|強制アップデート|强制更新|強制更新|Buộc cập nhật|Принудительное обновление
 @force_sub|일부 버전만 검증 · 백업 권장|Verified on some versions · backup recommended|一部のバージョンのみ検証 · バックアップ推奨|仅部分版本已验证 · 建议备份|僅部分版本已驗證 · 建議備份|Chỉ kiểm chứng một số bản · nên sao lưu|Проверено частично · нужна копия
 @resume_file|받다가 멈춘 파일: {}|Unfinished download: {}|途中で止まったファイル: {}|未下载完的文件：{}|未下載完的檔案：{}|Tệp tải dở: {}|Незавершённая загрузка: {}
 @settings|설정|Settings|設定|设置|設定|Cài đặt|Настройки

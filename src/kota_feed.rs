@@ -296,6 +296,25 @@ fn live_kernel_list() {
     }
 }
 
+/// Every force update comes from a release, none from the list in this app.
+#[cfg(test)]
+#[test]
+#[ignore = "Reads the live public release list; no download, USB or flashing"]
+fn live_force_list() {
+    let f = releases::fetch().unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let rows: Vec<_> = f.items.iter().filter(|p| package_category(p) == 4).collect();
+    for p in &rows {
+        assert!(force_transfer::release(p).is_ok());
+        let from = releases::source(p, empty.path(), &Some(f.tags.clone()), false);
+        assert_eq!(from, "GitHub");
+        println!("{} | {} | {:?}", presentation::title(p, 0), f.tags[p["file"].as_str().unwrap()], presentation::rom(p));
+    }
+    for known in force_catalog::entries() {
+        assert!(rows.iter().any(|p| p["file"] == known["file"]));
+    }
+}
+
 /// The kernel install that stopped on a real PC, up to the point before 9008.
 #[cfg(test)]
 #[test]
