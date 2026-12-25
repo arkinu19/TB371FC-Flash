@@ -28,10 +28,8 @@ impl Driver {
     }
 }
 
-// With no device present, look for a published serial driver that actually
-// lists this hardware ID. The bundled INF beside the app is not evidence.
-fn supports_9008(bytes: &[u8]) -> bool {
-    let text = if let Some(data) = bytes.strip_prefix(&[0xff, 0xfe]) {
+fn inf_text(bytes: &[u8]) -> String {
+    if let Some(data) = bytes.strip_prefix(&[0xff, 0xfe]) {
         String::from_utf16_lossy(
             &data
                 .chunks_exact(2)
@@ -40,7 +38,12 @@ fn supports_9008(bytes: &[u8]) -> bool {
         )
     } else {
         String::from_utf8_lossy(bytes).into_owned()
-    };
+    }
+}
+
+// With no device present, look for a published serial driver that actually
+// lists this hardware ID. The bundled INF beside the app is not evidence.
+fn supports_9008(text: &str) -> bool {
     let (mut ports, mut matched) = (false, false);
     let mut x86 = false;
     for line in text.lines() {
@@ -63,11 +66,111 @@ fn supports_9008(bytes: &[u8]) -> bool {
     ports && matched
 }
 
+/// The driver programs an INF starts, and those of them it brings along.
+fn programs(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut started, mut shipped) = (Vec::new(), Vec::new());
+    let mut files = false;
+    for line in text.lines() {
+        let line = line.split(';').next().unwrap().trim().to_ascii_lowercase();
+        if line.starts_with('[') {
+            files = line.starts_with("[sourcedisksfiles") && !line.contains(".x86");
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim().trim_matches('"'), value.trim().trim_matches('"'));
+        if files && key.ends_with(".sys") {
+            shipped.push(key.to_owned());
+        } else if key == "servicebinary" {
+            let name = value.rsplit(['\\', '/']).next().unwrap_or_default();
+            if name.ends_with(".sys") {
+                started.push(name.to_owned());
+            }
+        }
+    }
+    shipped.retain(|name| started.contains(name));
+    (started, shipped)
+}
+
+/// Whether a folder of the driver store holds this file with something in it.
+fn holds(dir: &Path, name: &str, depth: usize) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| match entry.metadata() {
+        Ok(meta) if meta.is_dir() => depth > 0 && holds(&entry.path(), name, depth - 1),
+        Ok(meta) => meta.len() > 0 && entry.file_name().to_string_lossy().eq_ignore_ascii_case(name),
+        Err(_) => false,
+    })
+}
+
+/// An INF alone starts nothing. The driver itself has to be in the store, or in
+/// the Windows folder when the INF uses one that comes with Windows.
+fn complete(text: &str, store: &Path, windows: &Path) -> bool {
+    let (started, shipped) = programs(text);
+    if shipped.is_empty() {
+        started.iter().any(|name| holds(windows, name, 0))
+    } else {
+        shipped.iter().any(|name| holds(store, name, 4))
+    }
+}
+
+/// The folder Windows keeps the package of a published INF in, if it still does.
+fn store_folder(inf: &Path) -> std::result::Result<Option<PathBuf>, u32> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    const NOT_FOUND: u32 = 1168;
+    let name: Vec<u16> = inf.as_os_str().encode_wide().chain([0]).collect();
+    let mut path = [0u16; 1024];
+    let mut size = 0;
+    // SAFETY: name is terminated, the length is the buffer's, in UTF-16 units.
+    let found = unsafe {
+        SetupGetInfDriverStoreLocationW(
+            name.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            path.as_mut_ptr(),
+            path.len() as u32,
+            &mut size,
+        )
+    };
+    if found == 0 {
+        // SAFETY: only reads the error of the call above.
+        return match unsafe { windows_sys::Win32::Foundation::GetLastError() } {
+            NOT_FOUND | 2 | 3 => Ok(None),
+            code => Err(code),
+        };
+    }
+    let end = path.iter().position(|c| *c == 0).unwrap_or(path.len());
+    let path = PathBuf::from(std::ffi::OsString::from_wide(&path[..end]));
+    Ok(path.parent().map(Path::to_owned))
+}
+
+/// Read what the store holds, not only what the published copy says.
+fn usable(text: &str, inf: &Path, windows: &Path) -> Driver {
+    match store_folder(inf) {
+        Ok(Some(dir)) if complete(text, &dir, windows) => Driver::Ready,
+        Ok(found) => {
+            diagnostics::event(&format!("edl_driver_store=incomplete folder={}", found.is_some()));
+            Driver::Missing
+        }
+        Err(code) => {
+            diagnostics::event(&format!("edl_driver_store=failed code={code}"));
+            Driver::Unknown
+        }
+    }
+}
+
+fn inf_folder() -> Option<PathBuf> {
+    Some(Path::new(&std::env::var_os("SystemRoot")?).join("INF"))
+}
+
 fn published_driver() -> Driver {
-    let Some(root) = std::env::var_os("SystemRoot") else {
+    let Some(folder) = inf_folder() else {
         return Driver::Unknown;
     };
-    let Ok(entries) = fs::read_dir(Path::new(&root).join("INF")) else {
+    let windows = folder.with_file_name("System32").join("drivers");
+    let Ok(entries) = fs::read_dir(&folder) else {
         return Driver::Unknown;
     };
     let mut result = Driver::Missing;
@@ -81,9 +184,17 @@ fn published_driver() -> Driver {
             continue;
         }
         match fs::read(entry.path()) {
-            Ok(data) if supports_9008(&data) => return Driver::Ready,
+            Ok(data) => {
+                let text = inf_text(&data);
+                if supports_9008(&text) {
+                    match usable(&text, &entry.path(), &windows) {
+                        Driver::Ready => return Driver::Ready,
+                        Driver::Unknown => result = Driver::Unknown,
+                        _ => {}
+                    }
+                }
+            }
             Err(_) => result = Driver::Unknown,
-            _ => {}
         }
     }
     result
@@ -360,15 +471,18 @@ pub fn scan(refresh: bool) -> (std::result::Result<String, String>, Driver) {
         Err(e) => return (Err(e.to_string()), Driver::Unknown),
     };
     let driver = driver.unwrap_or_else(|| {
-        static CACHE: std::sync::Mutex<Option<(Instant, Driver)>> = std::sync::Mutex::new(None);
+        type Seen = (Instant, Option<std::time::SystemTime>, Driver);
+        static CACHE: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
         let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((at, value)) = *cache {
-            if !refresh && at.elapsed() < Duration::from_secs(30) {
+        // Adding or removing a driver changes this folder.
+        let changed = inf_folder().and_then(|dir| fs::metadata(dir).ok()?.modified().ok());
+        if let Some((at, seen, value)) = *cache {
+            if !refresh && seen == changed && at.elapsed() < Duration::from_secs(30) {
                 return value;
             }
         }
         let value = published_driver();
-        *cache = Some((Instant::now(), value));
+        *cache = Some((Instant::now(), changed, value));
         value
     });
     let status = match driver {
@@ -436,20 +550,56 @@ mod tests {
         let sample = format!(
             "[Version]\nClass = Ports\n[Q.NTamd64]\n%name% = install, {HARDWARE} ; QDLoader"
         );
-        assert!(supports_9008(sample.as_bytes()));
+        assert!(supports_9008(&inf_text(sample.as_bytes())));
         let wide = format!("\u{feff}{sample}")
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect::<Vec<_>>();
-        assert!(supports_9008(&wide));
+        assert!(supports_9008(&inf_text(&wide)));
         for invalid in [
             sample.replace("Ports", "USB"),
             sample.replace("9008", "900E"),
             sample.replace("NTamd64", "NTx86"),
             sample.replace("%name%", ";%name%"),
         ] {
-            assert!(!supports_9008(invalid.as_bytes()));
+            assert!(!supports_9008(&invalid));
         }
+    }
+
+    #[test]
+    fn an_inf_without_its_driver_is_not_installed() {
+        let own = "[SourceDisksFiles.x86]\nold.sys = 1\n[SourceDisksFiles.amd64]\n\
+            QCUSBSER.sys = 1001\nextra.sys = 1\n[S]\nServiceBinary = %12%\\qcusbser.sys ; x\n";
+        assert_eq!(programs(own), (vec!["qcusbser.sys".into()], vec!["qcusbser.sys".into()]));
+        let temp = tempfile::tempdir().unwrap();
+        let (store, windows) = (temp.path().join("store"), temp.path().join("drivers"));
+        let deep = store.join("serial").join("amd64");
+        // The package is gone from the store.
+        assert!(!complete(own, &store, &windows));
+        fs::create_dir_all(&deep).unwrap();
+        fs::create_dir_all(&windows).unwrap();
+        // The INF is left, the driver is not. A copy elsewhere does not count.
+        fs::write(store.join("qcser.inf"), own).unwrap();
+        fs::write(deep.join("extra.sys"), "x").unwrap();
+        fs::write(windows.join("qcusbser.sys"), "x").unwrap();
+        assert!(!complete(own, &store, &windows));
+        fs::write(deep.join("qcusbser.sys"), "").unwrap();
+        assert!(!complete(own, &store, &windows));
+        fs::write(deep.join("qcusbser.sys"), "x").unwrap();
+        assert!(complete(own, &store, &windows));
+
+        // An INF may also start the serial driver that comes with Windows.
+        let inbox = "[S]\nServiceBinary = %12%\\usbser.sys\n";
+        assert!(!complete(inbox, &store, &windows));
+        fs::write(windows.join("usbser.sys"), "x").unwrap();
+        assert!(complete(inbox, &store, &windows));
+        assert!(!complete("[Version]\nClass = Ports\n", &store, &windows));
+    }
+
+    #[test]
+    fn a_published_name_that_is_not_there_has_no_store_folder() {
+        let inf = inf_folder().unwrap().join("oem99999.inf");
+        assert_eq!(store_folder(&inf), Ok(None));
     }
 
     #[test]

@@ -232,7 +232,7 @@ pub(crate) enum Look {
     Hot,
     /// Something is missing and has to be installed.
     Alarm,
-    /// Not a button: what it stands for is done.
+    /// What it stands for is done. Pressing it only shows more.
     Done,
     /// Text only.
     Plain,
@@ -282,7 +282,7 @@ pub(crate) fn act_with(
         let fill = match (look, hover) {
             (Look::Main | Look::Hot | Look::Picked, true) => fill.lerp_to_gamma(Color32::WHITE, 0.18),
             (Look::Alarm, true) => fill.lerp_to_gamma(Color32::BLACK, 0.18),
-            (Look::Small | Look::Plain, true) => ACTIVE,
+            (Look::Small | Look::Plain | Look::Done, true) => ACTIVE,
             _ => fill,
         };
         ui.painter()

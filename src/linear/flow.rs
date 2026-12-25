@@ -975,8 +975,7 @@ impl App {
             ui.set_min_height(44.);
             ui.spacing_mut().item_spacing.x = 10.;
             if act_with(ui, Some(Icon::Gear), w(lang, "@settings"), Look::Small, idle) {
-                self.flow.dialog = Some(Dialog::Settings);
-                self.flow.dir_text = self.dir.clone();
+                self.open_settings();
             }
             if act_with(ui, Some(Icon::Log), w(lang, "@log"), Look::Small, true) {
                 self.flow.dialog = Some(Dialog::Log);

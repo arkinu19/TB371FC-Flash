@@ -318,8 +318,12 @@ fn kernels_are_listed_by_kind_and_version() {
 #[test]
 fn the_driver_button_installs_only_what_is_missing() {
     let mut h = Hand::new();
+    // Installed already: the settings open, and only the button there installs again.
     h.press("9008 드라이버 설치됨");
-    assert!(STARTED.take().is_empty());
+    assert!(STARTED.take().is_empty() && h.app.flow.dialog == Some(Dialog::Settings));
+    h.press("9008 드라이버 재설치");
+    assert_eq!(STARTED.take(), ["6"]);
+    assert!(h.app.flow.dialog.is_none());
     for (driver, label) in [
         (edl::Driver::Missing, "9008 드라이버 설치"),
         (edl::Driver::Problem, "9008 드라이버 재설치"),

@@ -204,17 +204,30 @@ impl App {
             }
         });
     }
+    pub(super) fn open_settings(&mut self) {
+        self.flow.dialog = Some(Dialog::Settings);
+        self.flow.dir_text = self.dir.clone();
+    }
     fn driver_setting(&mut self, ui: &mut Ui, tr: &Translate<'_>, lang: usize, idle: bool) {
         text(ui, w(lang, "@set_driver"), 16., TEXT, true);
-        if let Some(driver) = self.driver.filter(|d| *d != edl::Driver::Ready) {
-            text(ui, tr(driver.message()), 14., HOT, false);
+        if let Some(driver) = self.driver {
+            let color = if driver == edl::Driver::Ready { SOFT } else { HOT };
+            text(ui, tr(driver.message()), 14., color, false);
         }
-        self.driver_button(ui, tr, idle);
+        if self.driver != Some(edl::Driver::Ready) {
+            return self.driver_button(ui, tr, idle);
+        }
+        // Windows can keep a driver that does not work, so it can always be added again.
+        if act(ui, &tr("9008 드라이버 재설치"), Look::Small, idle) {
+            self.launch(6);
+            self.flow.dialog = None;
+        }
     }
-    /// Red while the 9008 driver has to be installed, green once it is there.
+    /// Red while the 9008 driver has to be installed, green once it is there. The
+    /// green one opens the settings, where it can be installed again.
     pub(super) fn driver_button(&mut self, ui: &mut Ui, tr: &Translate<'_>, idle: bool) {
         let (key, look, on) = match self.driver {
-            Some(edl::Driver::Ready) => ("9008 드라이버 설치됨", Look::Done, false),
+            Some(edl::Driver::Ready) => ("9008 드라이버 설치됨", Look::Done, idle),
             Some(edl::Driver::Missing) => ("9008 드라이버 설치", Look::Alarm, idle),
             Some(edl::Driver::Problem) => ("9008 드라이버 재설치", Look::Alarm, idle),
             // Not known to be missing, so it is looked for again first.
@@ -224,6 +237,9 @@ impl App {
         if act(ui, &tr(key), look, on) {
             if self.driver == Some(edl::Driver::Unknown) {
                 return self.rescan();
+            }
+            if self.driver == Some(edl::Driver::Ready) {
+                return self.open_settings();
             }
             self.launch(6);
             self.flow.dialog = None;

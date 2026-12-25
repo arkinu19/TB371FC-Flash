@@ -1,4 +1,14 @@
-TB371FC Flash v2.0.2 / Windows x64
+TB371FC Flash v2.0.3 / Windows x64
+
+## v2.0.3 9008 드라이버 확인
+
+설치 정보(INF)만 남고 드라이버 파일이 없으면 "설치됨"이 아니라 설치가 필요하다고 표시합니다.
+"9008 드라이버 설치됨"을 누르면 설정이 열리고, 설치된 상태에서도 다시 설치할 수 있습니다.
+드라이버를 설치하거나 제거하면 표시가 바로 바뀝니다.
+
+If only the setup information (INF) is left and the driver file is missing, the app now says that the driver has to be installed.
+Selecting "9008 driver installed" opens Settings, where the driver can be installed again at any time.
+The status changes right after the driver is added or removed.
 
 ## v2.0.2 언락한 태블릿의 커널 설치
 
