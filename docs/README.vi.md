@@ -10,6 +10,12 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## Mới trong v2.0.4: ghi lại lỗi và cập nhật dễ hơn
+
+- Khi công cụ truyền dữ liệu gặp lỗi, thông báo lỗi của nó được lưu trong nhật ký chẩn đoán. Đường dẫn, số sê-ri và tên người dùng được ẩn đi.
+- Bản cập nhật được áp dụng ngay cả khi các cửa sổ Flash khác đang mở. Cửa sổ ở màn hình đầu tiên sẽ mở lại bằng phiên bản mới.
+- Bạn chỉ cần chờ khi một cửa sổ khác đang cài đặt, sao lưu hoặc thực hiện tác vụ khác.
+
 ## Mới trong v2.0.3: kiểm tra trình điều khiển 9008
 
 - Nếu chỉ còn thông tin cài đặt (INF) mà thiếu tệp trình điều khiển, ứng dụng sẽ báo cần cài đặt.

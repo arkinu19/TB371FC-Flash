@@ -189,8 +189,10 @@ impl App {
         {
             return;
         }
+        if !self.updater.hold() {
+            return;
+        }
         self.prepare_run(job);
-        self.updater.hold();
         let (tx, rx) = mpsc::channel();
         self.worker = Some(rx);
         let (prompts, requests) = mpsc::channel();

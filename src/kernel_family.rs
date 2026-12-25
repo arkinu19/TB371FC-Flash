@@ -98,12 +98,7 @@ pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx,
         .stdout(out.try_clone()?)
         .stderr(out)
         .spawn()?;
-    prewrite::wait_for_read(&mut child, ctl)?;
-    let bytes = fs::read(log)?;
-    let report = String::from_utf8_lossy(&bytes);
-    if !report.contains("All Finished Successfully") || report.contains("{ERROR:") {
-        return Err("EDL vbmeta_a read failed".into());
-    }
+    prewrite::wait_for_read(&mut child, ctl, &log, "EDL vbmeta_a read failed")?;
     let mut live = Vec::new();
     File::open(dir.path().join("live.img"))?
         .take((SIZE + 1) as u64)

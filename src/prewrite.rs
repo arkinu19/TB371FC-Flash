@@ -74,7 +74,13 @@ impl Control {
         }
     }
 }
-pub fn wait_for_read(child: &mut std::process::Child, ctl: Option<&Control>) -> Result<()> {
+/// Wait for a short read and make sure that the loader reported success.
+pub fn wait_for_read(
+    child: &mut std::process::Child,
+    ctl: Option<&Control>,
+    log: &Path,
+    failed: &str,
+) -> Result<()> {
     let status = match ctl {
         None => child.wait()?,
         Some(control) => loop {
@@ -84,8 +90,13 @@ pub fn wait_for_read(child: &mut std::process::Child, ctl: Option<&Control>) -> 
             thread::sleep(Duration::from_millis(100));
         },
     };
-    if !status.success() {
-        return Err("EDL read failed".into());
+    let report = String::from_utf8_lossy(&fs::read(log)?).into_owned();
+    if !status.success()
+        || !report.contains("All Finished Successfully")
+        || report.contains("{ERROR:")
+    {
+        diagnostics::tool("fh_loader", Some(status), &report);
+        return Err(failed.into());
     }
     Ok(())
 }
@@ -111,14 +122,26 @@ mod tests {
     }
     #[test]
     fn read_rejects_failure_and_reaps_on_cancel() {
-        let mut failed = ps().arg("exit 1").spawn().unwrap();
-        assert!(wait_for_read(&mut failed, None).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("read.log");
+        let done = "INFO: {All Finished Successfully}";
+        for (code, text, ok) in [
+            (0, done.to_owned(), true),
+            (1, done.to_owned(), false),
+            (0, String::new(), false),
+            (0, format!("{{ERROR: x}} {done}"), false),
+        ] {
+            fs::write(&log, &text).unwrap();
+            let mut child = ps().arg(format!("exit {code}")).spawn().unwrap();
+            let r = wait_for_read(&mut child, None, &log, "read failed");
+            assert_eq!(r.is_ok(), ok, "{code} {text}");
+        }
         let c = Control::default();
         assert!(c
             .run(Phase::Read, || {
                 let mut child = ps().arg("Start-Sleep -Seconds 20").spawn()?;
                 assert!(c.cancel(Phase::Read));
-                assert!(wait_for_read(&mut child, Some(&c)).is_err());
+                assert!(wait_for_read(&mut child, Some(&c), &log, "").is_err());
                 assert!(child.try_wait()?.is_some());
                 Ok(())
             })

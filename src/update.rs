@@ -1,13 +1,15 @@
 //! Self update from the official Flash releases.
 //! A release is downloaded and verified in the background, but files are only
 //! replaced after the window has closed, so no device job can be interrupted.
+//! Other windows may stay open: only a job keeps the files in use, and a window
+//! that finds its program replaced restarts by itself.
 use super::*;
-use linear::{kit::{act, dialog, text, Look}, TEXT};
+use linear::{kit::{act, dialog, text, Look}, HOT, TEXT};
 use std::{
     io::Write,
     os::windows::fs::{MetadataExt, OpenOptionsExt},
     sync::Mutex,
-    time::Instant,
+    time::{Instant, SystemTime},
 };
 
 // A release file, not the REST API: the package lists already use up most of the
@@ -168,6 +170,8 @@ fn prune(dir: &Path, keep: &str) {
     }
 }
 
+const BUSY: &str = "다른 Flash 창에서 작업 중입니다. 작업이 끝나면 다시 시도하세요.";
+
 struct Stage {
     dir: tempfile::TempDir,
     version: String,
@@ -290,21 +294,48 @@ fn apply(stage: &Path, home: &Path) -> Result<PathBuf> {
     Ok(backup)
 }
 
-// Every window holds this file open; replacing files needs it exclusively.
-fn lease(home: &Path, exclusive: bool) -> Option<File> {
+// A window holds this file open during a job; replacing files needs it exclusively.
+fn try_lease(home: &Path, exclusive: bool) -> Result<File> {
     let share = if exclusive { 0 } else { 3 };
-    File::options()
+    Ok(File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .share_mode(share)
-        .open(work_dir(home).ok()?.join("in-use.lock"))
-        .ok()
+        .open(work_dir(home)?.join("in-use.lock"))?)
+}
+fn in_use(e: &(dyn std::error::Error + 'static)) -> bool {
+    e.downcast_ref::<io::Error>()
+        .is_some_and(|e| e.raw_os_error() == Some(32)) // ERROR_SHARING_VIOLATION
+}
+/// Another window may hold the file for a moment while it starts or closes.
+fn lease(home: &Path, exclusive: bool, wait: Duration) -> Result<File> {
+    let end = Instant::now() + wait;
+    loop {
+        match try_lease(home, exclusive) {
+            Err(e) if in_use(e.as_ref()) && Instant::now() < end => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Tells the installed program from the one this window was started from.
+type Stamp = (u64, SystemTime);
+fn stamp(home: &Path) -> Option<Stamp> {
+    let m = home.join(EXE).metadata().ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+/// A missing program is being replaced right now, or was never called `EXE`.
+fn replaced(home: &Path, old: Option<Stamp>) -> bool {
+    old.is_some() && stamp(home).is_some_and(|new| Some(new) != old)
 }
 
 struct Pending {
-    stage: Stage,
+    stage: Option<Stage>, // None when another window has already installed it
+    stamp: Option<Stamp>,
     restart: bool,
     busy: String,
     failed: String,
@@ -321,21 +352,53 @@ pub struct Updater {
     prompt: bool,
     restart: bool,
     failed: bool,
-    lease: Option<File>,
+    lease: Option<File>, // only during a job
+    stamp: Option<Stamp>,
+    looked: Option<Instant>,
+    outdated: bool,
+    busy: bool,
 }
 impl Updater {
     pub fn new() -> Self {
         Self {
             due: Some(Instant::now()),
-            lease: lease(&home(), false),
+            stamp: stamp(&home()),
             ..Default::default()
         }
     }
-    /// Called before a job: a window opened while files were being replaced has
-    /// no lease yet, and its tools must not change during the job.
-    pub fn hold(&mut self) {
-        if self.lease.is_none() && self.due.is_some() {
-            self.lease = lease(&home(), false);
+    /// Called before a job, whose tools must not change until it ends. False when
+    /// another window has replaced them; this window then restarts instead.
+    #[must_use]
+    pub fn hold(&mut self) -> bool {
+        self.due.is_none() || self.hold_in(&home(), Duration::from_secs(2))
+    }
+    fn hold_in(&mut self, home: &Path, wait: Duration) -> bool {
+        if self.lease.is_none() {
+            match lease(home, false, wait) {
+                Ok(f) => self.lease = Some(f),
+                Err(e) => self.outdated |= in_use(e.as_ref()),
+                // A folder that cannot be written to cannot be updated either.
+            }
+        }
+        self.outdated |= replaced(home, self.stamp);
+        if self.outdated {
+            self.lease = None;
+        }
+        !self.outdated
+    }
+    /// Restart when another window has installed an update. `free` is false while
+    /// that would lose something the user has chosen.
+    pub fn follow(&mut self, ctx: &egui::Context, free: bool) {
+        if self.due.is_none() || self.lease.is_some() {
+            return;
+        }
+        if free && self.looked.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            self.looked = Some(Instant::now());
+            self.outdated |= replaced(&home(), self.stamp);
+        }
+        if self.outdated {
+            self.restart = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
     pub fn preview() -> Self {
@@ -364,6 +427,7 @@ impl Updater {
         self.prompt = true;
     }
     pub fn poll(&mut self, ctx: &egui::Context, history: &mut History) {
+        self.lease = None; // no job is running
         let Some(due) = self.due else { return };
         if let Some(rx) = &self.rx {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -410,9 +474,13 @@ impl Updater {
         };
         let title = format!("{} · v{v}", tr("업데이트 준비 완료"));
         let (mut now, mut later) = (false, false);
+        let busy = self.busy;
         let (outside, ()) = dialog(ctx, "self-update", 540., |ui| {
             text(ui, title, 21., TEXT, true);
             text(ui, tr("다시 시작하면 새 버전으로 교체합니다. 언어 설정, 받은 패키지와 진단 로그는 유지됩니다."), 15., TEXT, false);
+            if busy {
+                text(ui, tr(BUSY), 15., HOT, true);
+            }
             ui.add_space(6.);
             ui.horizontal_wrapped(|ui| {
                 now = act(ui, &tr("지금 다시 시작"), Look::Main, true);
@@ -420,11 +488,18 @@ impl Updater {
             });
         });
         if now {
-            self.restart = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            // Look before closing, so that a working window costs this one nothing.
+            self.busy = self.due.is_some()
+                && lease(&home(), true, Duration::from_millis(500))
+                    .is_err_and(|e| in_use(e.as_ref()));
+            if !self.busy {
+                self.restart = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
         }
-        if now || later || outside {
+        if (now && !self.busy) || later || outside {
             self.prompt = false;
+            self.busy = false;
         }
     }
     /// The event loop is ending. `finish` installs after the window is gone.
@@ -435,11 +510,13 @@ impl Updater {
             self.job.stop();
             let _ = rx.recv_timeout(Duration::from_secs(3));
         }
-        if let Some(stage) = self.stage.take() {
+        let stage = self.stage.take().filter(|_| !self.outdated);
+        if stage.is_some() || self.outdated {
             *PENDING.lock().unwrap() = Some(Pending {
                 stage,
+                stamp: self.stamp,
                 restart: self.restart,
-                busy: tr("다른 Flash 창을 모두 닫은 뒤 다시 시도하세요."),
+                busy: tr(BUSY),
                 failed: tr("업데이트를 설치하지 못했습니다. 기존 버전을 유지합니다."),
             });
         }
@@ -458,21 +535,39 @@ fn alert(text: &str) {
         );
     }
 }
+/// Install a staged release unless another window has installed one meanwhile,
+/// which may be newer. True when the program differs from the one that ran here.
+fn install(stage: Option<&Path>, home: &Path, old: Option<Stamp>) -> Result<bool> {
+    if replaced(home, old) {
+        return Ok(true);
+    }
+    match stage {
+        Some(stage) => apply(stage, home).map(|_| true),
+        None => Ok(false),
+    }
+}
 pub fn finish() {
     let Some(p) = PENDING.lock().unwrap().take() else {
         return;
     };
     let home = home();
     let program = home.join(EXE);
-    let mut updated = false;
-    match lease(&home, true) {
-        None if p.restart => alert(&p.busy),
-        None => {} // the last window to close installs it
-        Some(_guard) => match apply(p.stage.dir.path(), &home) {
-            Ok(_) => updated = true,
-            Err(e) => alert(&format!("{}\n\n{e}", p.failed)),
+    // The files are replaced within seconds; a job in another window takes longer.
+    let updated = match lease(&home, true, Duration::from_secs(10)) {
+        Ok(_guard) => match install(p.stage.as_ref().map(|s| s.dir.path()), &home, p.stamp) {
+            Ok(done) => done,
+            Err(e) => {
+                alert(&format!("{}\n\n{e}", p.failed));
+                false
+            }
         },
-    }
+        // Without a restart, the next window to close installs it.
+        Err(e) if p.restart => {
+            alert(&if in_use(e.as_ref()) { p.busy } else { format!("{}\n\n{e}", p.failed) });
+            false
+        }
+        Err(_) => false,
+    };
     drop(p.stage);
     if p.restart {
         let mut c = cmd(program);

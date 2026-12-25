@@ -44,7 +44,7 @@ fn package(dir: &Path, extra: &[&str], skip: &str) -> PathBuf {
     z.finish().unwrap();
     path
 }
-fn install(home: &Path) {
+fn install_old(home: &Path) {
     for name in REQUIRED {
         let p = home.join(name);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -75,7 +75,7 @@ fn package_is_checked_before_staging_completes() {
 #[test]
 fn replaces_changed_files_and_keeps_user_files() {
     let (t, stage) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    install(t.path());
+    install_old(t.path());
     let source = tempfile::tempdir().unwrap();
     extract(&package(source.path(), &["tools/new.dll"], ""), stage.path()).unwrap();
     let first = apply(stage.path(), t.path()).unwrap();
@@ -97,7 +97,7 @@ fn replaces_changed_files_and_keeps_user_files() {
 #[test]
 fn failure_restores_every_file() {
     let (t, stage) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    install(t.path());
+    install_old(t.path());
     for name in REQUIRED {
         let p = stage.path().join(name);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -114,15 +114,60 @@ fn failure_restores_every_file() {
     apply(stage.path(), t.path()).unwrap();
 }
 #[test]
-fn another_open_window_blocks_installation() {
+fn only_a_job_in_another_window_blocks_installation() {
     let t = tempfile::tempdir().unwrap();
-    let (a, b) = (lease(t.path(), false), lease(t.path(), false));
-    assert!(a.is_some() && b.is_some());
-    assert!(lease(t.path(), true).is_none());
-    drop(a);
-    assert!(lease(t.path(), true).is_none());
-    drop(b);
-    assert!(lease(t.path(), true).is_some());
+    let ms = Duration::from_millis;
+    fs::write(t.path().join(EXE), "old").unwrap();
+    let window = || Updater { stamp: stamp(t.path()), ..Default::default() };
+    let (mut a, mut b) = (window(), window());
+    // Open windows without a job.
+    lease(t.path(), true, ms(0)).unwrap();
+    // Two jobs may run, and both must end first.
+    assert!(a.hold_in(t.path(), ms(0)) && b.hold_in(t.path(), ms(0)));
+    let blocked = |wait| lease(t.path(), true, wait).is_err_and(|e| in_use(e.as_ref()));
+    assert!(blocked(ms(0)));
+    let (ctx, mut history) = (egui::Context::default(), History::new());
+    a.poll(&ctx, &mut history);
+    assert!(a.lease.is_none() && blocked(ms(150)));
+    b.poll(&ctx, &mut history);
+    lease(t.path(), true, ms(0)).unwrap();
+    // A brief lock is waited for.
+    let held = lease(t.path(), false, ms(0)).unwrap();
+    let release = thread::spawn(move || {
+        thread::sleep(ms(300));
+        drop(held);
+    });
+    lease(t.path(), true, ms(5000)).unwrap();
+    release.join().unwrap();
+    // A folder that cannot be used is no reason to refuse a job.
+    let file = t.path().join("file");
+    fs::write(&file, "x").unwrap();
+    assert!(window().hold_in(&file, ms(0)));
+}
+#[test]
+fn a_window_with_a_replaced_program_starts_no_job_and_installs_nothing_older() {
+    let (t, stage) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    install_old(t.path());
+    let old = stamp(t.path());
+    let window = || Updater { stamp: old, ..Default::default() };
+    // While another window is replacing the files.
+    let mut w = window();
+    let guard = lease(t.path(), true, Duration::ZERO).unwrap();
+    assert!(!w.hold_in(t.path(), Duration::ZERO) && w.outdated && w.lease.is_none());
+    fs::rename(t.path().join(EXE), t.path().join("gone")).unwrap();
+    assert!(!replaced(t.path(), old));
+    fs::write(t.path().join(EXE), "a newer release").unwrap();
+    drop(guard);
+    assert!(replaced(t.path(), old) && !replaced(t.path(), None));
+    let mut w = window();
+    assert!(!w.hold_in(t.path(), Duration::ZERO) && w.lease.is_none());
+    fs::write(stage.path().join(EXE), "an older stage").unwrap();
+    assert!(install(Some(stage.path()), t.path(), old).unwrap());
+    assert_eq!(fs::read_to_string(t.path().join(EXE)).unwrap(), "a newer release");
+    let now = stamp(t.path());
+    assert!(!install(None, t.path(), now).unwrap());
+    assert!(install(Some(stage.path()), t.path(), now).unwrap());
+    assert_eq!(fs::read_to_string(t.path().join(EXE)).unwrap(), "an older stage");
 }
 #[test]
 #[ignore = "downloads a published Flash release"]

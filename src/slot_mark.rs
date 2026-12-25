@@ -231,8 +231,8 @@ fn apply(tools: &Path, target: &edl::Target, dir: &Path, tx: &Tx) -> Result<()> 
     let result = mark(&mut Edl { tools, target });
     diagnostics::event(&match &result {
         Ok(outcome) => format!("slot_mark={outcome:?}"),
-        Err(Failure::Unchanged(e)) => format!("slot_mark=skipped {e}"),
-        Err(Failure::Unverified(e, _)) => format!("slot_mark=unverified {e}"),
+        Err(Failure::Unchanged(e)) => format!("slot_mark=skipped {}", diagnostics::scrub(e)),
+        Err(Failure::Unverified(e, _)) => format!("slot_mark=unverified {}", diagnostics::scrub(e)),
     });
     match result {
         Ok(Outcome::Marked) => note(tx, 0.99, MARKED),
@@ -252,7 +252,7 @@ fn apply(tools: &Path, target: &edl::Target, dir: &Path, tx: &Tx) -> Result<()> 
 
 pub fn reset(tools: &Path, target: &edl::Target, root: &Path) -> Result<()> {
     flash_session::before_transfer(target)?;
-    run(cmd(tools.join("fh_loader.exe"))
+    let output = cmd(tools.join("fh_loader.exe"))
         .current_dir(root)
         .arg(format!(r"--port=\\.\{}", target.port))
         .args([
@@ -260,7 +260,14 @@ pub fn reset(tools: &Path, target: &edl::Target, root: &Path) -> Result<()> {
             "--noprompt",
             "--zlpawarehost=1",
             "--reset",
-        ]))?;
+        ])
+        .output()?;
+    if !output.status.success() {
+        let text = [output.stdout, output.stderr].concat();
+        diagnostics::event("tool_step=reset");
+        diagnostics::tool("fh_loader", Some(output.status), &String::from_utf8_lossy(&text));
+        return Err(format!("재부팅 명령 실패 ({})", output.status).into());
+    }
     Ok(())
 }
 

@@ -150,6 +150,10 @@ impl Flow {
             ..Default::default()
         }
     }
+    /// Nothing is chosen yet, so the window can restart without losing anything.
+    pub fn at_start(&self) -> bool {
+        self.step == Step::Pick && self.running.is_none()
+    }
     pub fn busy_with_dialog(&self) -> bool {
         self.dialog.is_some()
     }

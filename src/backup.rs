@@ -283,6 +283,13 @@ impl Wire for Edl<'_> {
             follow(&receiver, write, dir, rows, progress);
             job.join().unwrap_or_else(|_| Err("Loader thread".into()))
         });
+        if let Err(e) = &result {
+            // The loader ran on another thread, which has no diagnostic log.
+            diagnostics::event(&format!("tool_result={}", diagnostics::scrub(e)));
+            if !self.ctl.cancelled() {
+                diagnostics::tool_file("fh_loader", None, &log);
+            }
+        }
         let result = result.map_err(|e| format!("{e}{}", complaint(&log)));
         for name in ["transfer.xml", "transfer.log", "port_trace.txt"] {
             let _ = fs::remove_file(dir.join(name));

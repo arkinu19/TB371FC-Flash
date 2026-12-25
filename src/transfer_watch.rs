@@ -97,6 +97,7 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
         if let Some(status) = ctl.poll(&mut child)? {
             lines.read(&mut input, true, &mut inspect)?;
             if !status.success() || failure {
+                diagnostics::tool_file("QSaharaServer", Some(status), log.path());
                 return Err(format!("Firehose 로더 전송 실패 ({status})").into());
             }
             return Ok(());
@@ -230,6 +231,9 @@ pub fn monitor_transfer(
             state.line(line, elapsed, tx);
         });
         if let Some(status) = status {
+            if !status.success() || state.failure || read.is_err() || !state.finished {
+                diagnostics::tool_file("fh_loader", Some(status), log);
+            }
             if !status.success() || state.failure {
                 return Err(format!("쓰기 실패 ({status}) · {}", log.display()).into());
             }

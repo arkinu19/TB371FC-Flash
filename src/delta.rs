@@ -138,12 +138,7 @@ pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool, ctl: Option<&prewrit
         .stdout(out.try_clone()?)
         .stderr(out)
         .spawn()?;
-    prewrite::wait_for_read(&mut child, ctl)?;
-    let bytes = fs::read(log)?;
-    let report = String::from_utf8_lossy(&bytes);
-    if !report.contains("All Finished Successfully") || report.contains("{ERROR:") {
-        return Err("EDL vbmeta_system read failed".into());
-    }
+    prewrite::wait_for_read(&mut child, ctl, &log, "EDL vbmeta_system read failed")?;
     meta_hash(&d.path().join("live.img"))
 }
 pub fn verify_after(dir: &Path, digest: &str) -> Result<()> {

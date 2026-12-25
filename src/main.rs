@@ -478,6 +478,7 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
                 text.contains("COM PORT NOT OPENED"),
                 text.contains("{All Finished Successfully}")
             ));
+            diagnostics::tool("fh_loader", Some(status), &text);
             return Err(format!("PC 파일 검사 실패 · {xml} 및 이미지 경로를 확인하세요. 기기에 전송하지 않았습니다.").into());
         }
     }
@@ -861,7 +862,9 @@ impl App {
         if n > 6 || (n == 1 && (!self.ack || self.driver != Some(edl::Driver::Ready))) {
             return;
         }
-        self.updater.hold();
+        if !self.updater.hold() {
+            return;
+        }
         let recovery = self.kernel_base.take();
         // Capture the exact item and release before starting the worker.
         let item = if n <= 1 {
@@ -1180,6 +1183,7 @@ impl eframe::App for App {
             self.port_prompt = None;
         }
         let idle = self.can_update(ctx);
+        self.updater.follow(ctx, idle && self.flow.at_start());
         self.updater.show(ctx, &tr, idle);
         if audit && self.scan.is_none() && self.feed.is_none() && ctx.cumulative_pass_nr() >= 9 {
             let mut checks = Vec::new();
