@@ -10,6 +10,12 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## New in v2.0.2: kernels on unlocked tablets
+
+- Kernels can now be installed on a tablet with an unlocked bootloader, as long as system verification (AVB) is on. This has not been confirmed on a real unlocked tablet yet, so back up first.
+- The app does not install a kernel when system verification is off. The new kernel would turn verification on again, and the tablet might not start.
+- If a requirement is not met, the app shows the reason and saves the lock and verification state in the diagnostic log.
+
 ## New in v2.0.1: forced update list
 
 - Forced updates now come from the GitHub list, so a new one shows up without updating Flash.

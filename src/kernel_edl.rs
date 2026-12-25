@@ -358,21 +358,66 @@ pub fn select_program(p: &Value, choice: Option<&str>) -> Result<String> {
     Ok(program_name(base))
 }
 
+pub const UNMET: &str = "커널 설치 조건 불일치";
+const OTHER_MODEL: &str = "연결한 태블릿이 TB371FC가 아니에요.";
+const OTHER_SLOT: &str = "태블릿이 A 슬롯으로 켜져 있어야 해요.";
+const NOT_READY: &str = "태블릿이 켜지거나 꺼지는 중이에요. 다 켜진 뒤에 다시 해 주세요.";
+pub const AVB_OFF: &str = "부트로더 잠금이 풀려 있고 시스템 검증(AVB)도 꺼져 있어요. 커널을 설치하면 검증이 다시 작동해 태블릿이 부팅되지 않을 수 있어서 멈췄어요.";
+const LOCK_UNCLEAR: &str = "부트로더 잠금 상태를 확인할 수 없어서 멈췄어요. 잠금 정보를 바꾸는 루트 모듈이 있다면 끄고 다시 해 주세요.";
+
+fn unmet(why: &str) -> Result<()> {
+    Err(format!("{UNMET} · {why}").into())
+}
+
+/// Only these words may reach the log.
+fn boot_word(value: &str) -> &str {
+    match value {
+        "" => "empty",
+        "0" | "1" | "green" | "yellow" | "orange" | "red" | "enforcing" | "eio" | "logging"
+        | "disabled" | "locked" | "unlocked" => value,
+        _ => "other",
+    }
+}
+
 fn check_boot(mut prop: impl FnMut(&str) -> Result<String>) -> Result<()> {
-    for (key, expected) in [
-        ("ro.product.vendor.device", "TB371FC"),
-        ("ro.product.board", "spinel"),
-        ("ro.boot.slot_suffix", "_a"),
-        ("ro.boot.flash.locked", "1"),
-        ("sys.boot_completed", "1"),
-        ("sys.powerctl", ""),
-    ] {
+    let mut read = |key: &str| {
         diagnostics::event(&format!("kernel_check={key}"));
-        if prop(key)? != expected {
-            return Err(format!("커널 설치 조건 불일치 ({key})").into());
+        prop(key)
+    };
+    for (key, expected, why) in [
+        ("ro.product.vendor.device", "TB371FC", OTHER_MODEL),
+        ("ro.product.board", "spinel", OTHER_MODEL),
+        ("ro.boot.slot_suffix", "_a", OTHER_SLOT),
+        ("sys.boot_completed", "1", NOT_READY),
+        ("sys.powerctl", "", NOT_READY),
+    ] {
+        if read(key)? != expected {
+            return unmet(why);
         }
     }
-    Ok(())
+    let locked = read("ro.boot.flash.locked")?;
+    if locked == "1" {
+        return Ok(());
+    }
+    // An unlocked tablet must meet the same conditions as in the updater of the
+    // ROM (BootPolicy.java). The new vbmeta_a switches verification on again,
+    // so a system changed with verification off could no longer start.
+    let color = read("ro.boot.verifiedbootstate")?;
+    let device = read("ro.boot.vbmeta.device_state")?;
+    let verity = read("ro.boot.veritymode")?;
+    diagnostics::event(&format!(
+        "boot_state locked={} color={} device={} verity={}",
+        boot_word(&locked),
+        boot_word(&color),
+        boot_word(&device),
+        boot_word(&verity)
+    ));
+    match (locked.as_str(), color.as_str(), device.as_str(), verity.as_str()) {
+        ("0", "orange", "unlocked", "enforcing") => Ok(()),
+        // Without verification the bootloader reports no device state at all.
+        ("0", "orange", "unlocked" | "", _) => unmet(AVB_OFF),
+        _ => unmet(LOCK_UNCLEAR),
+    }
 }
 
 pub fn preflight(id: &str) -> Result<()> {
@@ -596,28 +641,77 @@ mod tests {
         assert!(releases::parse(&doc).is_err());
     }
 
+    const DEVICE: [(&str, &str, &str); 5] = [
+        ("ro.product.vendor.device", "TB371FC", OTHER_MODEL),
+        ("ro.product.board", "spinel", OTHER_MODEL),
+        ("ro.boot.slot_suffix", "_a", OTHER_SLOT),
+        ("sys.boot_completed", "1", NOT_READY),
+        ("sys.powerctl", "", NOT_READY),
+    ];
+    /// `lock` holds flash.locked, verifiedbootstate, vbmeta.device_state and veritymode.
+    /// The property `bad` answers with another value.
+    fn boot(lock: [&str; 4], bad: &str) -> std::result::Result<(), String> {
+        check_boot(|key| {
+            let value = match key {
+                _ if key == bad => "invalid",
+                "ro.boot.flash.locked" => lock[0],
+                "ro.boot.verifiedbootstate" => lock[1],
+                "ro.boot.vbmeta.device_state" => lock[2],
+                "ro.boot.veritymode" => lock[3],
+                _ => DEVICE.iter().find(|r| r.0 == key).unwrap().1,
+            };
+            Ok(value.to_owned())
+        })
+        .map_err(|e| e.to_string())
+    }
+    const LOCKED: [&str; 4] = ["1", "green", "locked", "enforcing"];
+    const UNLOCKED: [&str; 4] = ["0", "orange", "unlocked", "enforcing"];
+
     #[test]
     fn adb_checks_device_state_without_inspecting_the_installed_kernel() {
-        let props = [
-            ("ro.product.vendor.device", "TB371FC"),
-            ("ro.product.board", "spinel"),
-            ("ro.boot.slot_suffix", "_a"),
-            ("ro.boot.flash.locked", "1"),
-            ("sys.boot_completed", "1"),
-            ("sys.powerctl", ""),
-        ];
-        let run = |bad: &str| {
-            check_boot(|key| {
-                if key == bad {
-                    return Ok("invalid".into());
-                }
-                Ok(props.iter().find(|(k, _)| *k == key).unwrap().1.to_owned())
-            })
-        };
-        assert!(run("").is_ok());
-        for (key, _) in props {
-            assert!(run(key).is_err(), "{key}");
+        for lock in [LOCKED, UNLOCKED] {
+            assert_eq!(boot(lock, ""), Ok(()));
+            for (key, _, why) in DEVICE {
+                assert_eq!(boot(lock, key), Err(format!("{UNMET} · {why}")), "{key}");
+            }
+            assert!(boot(lock, "ro.boot.flash.locked").is_err());
         }
+    }
+
+    #[test]
+    fn an_unlocked_tablet_needs_verification_and_matching_details() {
+        let words = [
+            ["1", "0", "", "2"],
+            ["green", "orange", "", "yellow"],
+            ["locked", "unlocked", "", "other"],
+            ["enforcing", "disabled", "", "eio"],
+        ];
+        for n in 0..256 {
+            let lock: [&str; 4] = std::array::from_fn(|i| words[i][n >> (2 * i) & 3]);
+            let wanted = if lock[0] == "1" || lock == UNLOCKED {
+                Ok(())
+            } else if lock[..2] == UNLOCKED[..2] && matches!(lock[2], "unlocked" | "") {
+                Err(format!("{UNMET} · {AVB_OFF}"))
+            } else {
+                Err(format!("{UNMET} · {LOCK_UNCLEAR}"))
+            };
+            assert_eq!(boot(lock, ""), wanted, "{lock:?}");
+        }
+        // A tablet that does not answer is not taken for an unlocked one.
+        assert!(check_boot(|_| Err("ADB".into())).is_err());
+    }
+
+    #[test]
+    fn every_refusal_is_explained_in_every_language() {
+        let table = Languages::parse(include_str!("languages.txt")).unwrap();
+        for why in [OTHER_MODEL, OTHER_SLOT, NOT_READY, AVB_OFF, LOCK_UNCLEAR] {
+            let text = unmet(why).unwrap_err().to_string();
+            for lang in 1..7 {
+                let shown = table.translate(lang, &text);
+                assert!(!shown.chars().any(|c| ('가'..='힣').contains(&c)), "{shown}");
+            }
+        }
+        assert_eq!(["0", "", "secret"].map(boot_word), ["0", "empty", "other"]);
     }
 
     #[test]

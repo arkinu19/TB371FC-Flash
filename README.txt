@@ -1,4 +1,14 @@
-TB371FC Flash v2.0.1 / Windows x64
+TB371FC Flash v2.0.2 / Windows x64
+
+## v2.0.2 언락한 태블릿의 커널 설치
+
+부트로더를 언락한 태블릿에도 커널을 설치할 수 있습니다. 시스템 검증(AVB)이 켜져 있어야 합니다. 언락된 실제 태블릿에서는 아직 확인하지 않았으니 먼저 백업하세요.
+시스템 검증을 끈 태블릿에는 설치하지 않습니다. 커널을 설치하면 검증이 다시 켜져 부팅되지 않을 수 있습니다.
+커널 설치 조건이 맞지 않으면 멈춘 이유를 화면에 표시하고, 잠금과 검증 상태를 진단 로그에 남깁니다.
+
+Kernels can now be installed on a tablet with an unlocked bootloader, as long as system verification (AVB) is on. This has not been confirmed on a real unlocked tablet yet, so back up first.
+The app does not install a kernel when system verification is off. The new kernel would turn verification on again, and the tablet might not start.
+If a requirement is not met, the app shows the reason and saves the lock and verification state in the diagnostic log.
 
 ## v2.0.1 강제 업데이트 목록
 
@@ -117,7 +127,7 @@ Flash 탭의 GitHub 펌웨어 목록을 앱 실행 시와 90초마다 갱신합�
 1. 진행 중인 OTA를 마치고 데이터를 백업하세요. 다른 Android 기기와 9008 장치를 분리하고 대상 TB371FC 한 대만 연결하세요.
 2. Flash → 커널 설치 → GitHub Releases에서 해당 롬과 호환되는 정식 커널 EDL 패키지를 선택하세요. 기존 커널의 해시나 등록 여부는 확인하지 않습니다. 설치할 패키지의 서명, 이미지 해시와 파티션 기록 범위는 검증합니다.
 3. 지원 기반이 하나면 자동으로 선택됩니다. 여러 개면 실제 전체 설치 이력에 맞는 기반을 직접 선택해야 합니다. OTA 후 표시된 롬 버전만으로는 기반을 판단할 수 없습니다. 잘못 선택하면 부팅되지 않을 수 있으므로 확실하지 않으면 중단하세요.
-4. Android에서 시작할 때는 USB 디버깅을 승인하세요. 기종과 보드, 활성 A 슬롯, 부트로더 잠금, 부팅 완료 및 전원 상태를 확인합니다. 이미 9008에 연결됐다면 기종과 활성 슬롯을 자동 확인할 수 없습니다. TB371FC와 A 슬롯을 직접 확인하고 확인 항목에 동의하세요. 선택한 기반의 boot_a와 vbmeta_a를 기록하는 동안 케이블을 분리하지 마세요.
+4. Android에서 시작할 때는 USB 디버깅을 승인하세요. 기종과 보드, 활성 A 슬롯, 부트로더 잠금, 부팅 완료 및 전원 상태를 확인합니다. 부트로더 잠금을 해제한 태블릿은 시스템 검증(AVB)이 켜져 있어야 설치할 수 있습니다. 이미 9008에 연결됐다면 기종과 활성 슬롯을 자동 확인할 수 없습니다. TB371FC와 A 슬롯을 직접 확인하고 확인 항목에 동의하세요. 선택한 기반의 boot_a와 vbmeta_a를 기록하는 동안 케이블을 분리하지 마세요.
 
 기존 순정 커널 복원 메뉴(stock_kernel)는 ADB 승인 후에만 사용할 수 있습니다. 여러 기반이 있으면 직접 선택하세요.
 
@@ -147,7 +157,7 @@ PC 검사, 9008 연결 대기, 로더 전송 및 기록 전 읽기는 자동으�
 Extract the entire ZIP. The GitHub list refreshes at startup and every 90 seconds.
 To restore an official kernel after testing, choose a compatible signed kernel EDL package. Flash checks the target signature, image hashes and partition layout. It does not check the installed kernel hash or require prior registration. A single base is selected automatically. For multiple bases, select the original installation base yourself. Stop if unsure. A wrong base can prevent booting.
 
-Finish pending updates, back up your data and disconnect all other devices. Android requires authorized USB debugging, a locked bootloader and active slot A. In 9008 mode, confirm the TB371FC model and active slot A yourself. The legacy stock kernel restore option requires authorized ADB.
+Finish pending updates, back up your data and disconnect all other devices. Android requires authorized USB debugging and active slot A. If the bootloader is unlocked, system verification (AVB) must be on. In 9008 mode, confirm the TB371FC model and active slot A yourself. The legacy stock kernel restore option requires authorized ADB.
 Use Refresh to check sooner. Downloaded firmware cannot supply Windows tool executables.
 Back up your data and disconnect all other Android devices. Keep the same USB port throughout.
 Install the 9008 driver before flashing. Manual mode cannot identify the model. Make sure only one TB371FC is connected. Backup and restore also ask you to confirm the COM port within 30 seconds.

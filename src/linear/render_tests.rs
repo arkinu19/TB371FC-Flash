@@ -428,6 +428,11 @@ const SCENES: &[Scene] = &[
         choose(a, Goal::Kernel);
         ended(a, 1, End::Failed, true, "COM5");
     }),
+    ("33a-failed-lock", |a| {
+        choose(a, Goal::Kernel);
+        let text = format!("{} · {}", kernel_edl::UNMET, kernel_edl::AVB_OFF);
+        ended(a, 1, End::Failed, false, &text);
+    }),
     ("34-done-boot", |a| {
         a.begin(Goal::Boot);
         ended(a, 5, End::Done, false, "OK");
