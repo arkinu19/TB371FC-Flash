@@ -72,11 +72,121 @@ fn host_error(body: &str) -> bool {
     .any(|prefix| body.starts_with(prefix))
 }
 
-pub fn sahara(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
-    ctl.run(prewrite::Phase::Loader, || run_loader(c, tx, ctl))
+/// What QSaharaServer said about a try that failed.
+#[derive(Default)]
+struct Refused {
+    /// The port was open and the tool waited for the tablet.
+    waited: bool,
+    /// Something of the tablet arrived.
+    heard: bool,
+    /// The wait ended without one byte.
+    empty: bool,
+    error: String,
+}
+impl Refused {
+    /// Reads the lines that "-v 1" prints.
+    fn line(&mut self, body: &str) {
+        self.waited |= body.contains("sahara_wait_hello");
+        self.heard |= body.contains("received <--") || body.contains("requested id");
+        self.empty |= body.contains("unable to read packet header. only read 0 bytes");
+    }
+    /// Only then is it certain that no part of the loader was sent.
+    fn silent(&self) -> bool {
+        self.waited && self.empty && !self.heard
+    }
+    /// The connection broke before the tablet said anything.
+    fn cut(&self) -> bool {
+        self.waited && !self.empty && !self.heard
+    }
 }
 
-fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
+const RESET: &str = "태블릿이 응답하지 않습니다 · 9008 상태를 초기화하고 한 번 더 시도합니다.";
+const BACK: &str = "초기화 후 9008 연결이 바뀌었습니다 · 태블릿을 다시 찾는 중입니다.";
+const SILENT: &str = "9008 상태를 초기화해도 태블릿이 응답하지 않습니다. 전원 버튼을 길게 눌러 9008에서 나온 뒤 다시 연결하세요.";
+
+/// Sends the loader. A tablet that says nothing gets its 9008 state reset and one
+/// more try. Returns the tablet, since the reset may give it another port.
+pub fn loader(
+    tools: &Path,
+    root: &Path,
+    target: edl::Target,
+    tx: &Tx,
+    ctl: &prewrite::Control,
+) -> Result<edl::Target> {
+    let program = tools.join("QSaharaServer.exe");
+    let command = |target: &edl::Target, reset| command(&program, root, target, reset);
+    // One phase for all of it, so that a stop also counts between the tries.
+    ctl.run(prewrite::Phase::Loader, || {
+        let check = flash_session::before_transfer;
+        send_loader(target, command, check, |old| edl::again(old, ctl), tx, ctl)
+    })
+}
+
+fn command(program: &Path, root: &Path, target: &edl::Target, reset: bool) -> Command {
+    let mut c = cmd(program);
+    // "-v 1" only prints more: each step and packet of the connection.
+    c.current_dir(root).args(["-v", "1", "-p", &format!(r"\\.\{}", target.port)]);
+    if reset {
+        c.arg("-k");
+    }
+    c.args(["-s", &format!("13:{}", Path::new("tools").join(LOADER).display())]);
+    c
+}
+
+fn send_loader(
+    target: edl::Target,
+    command: impl Fn(&edl::Target, bool) -> Command,
+    check: impl Fn(&edl::Target) -> Result<()>,
+    again: impl Fn(&edl::Target) -> Result<Option<edl::Target>>,
+    tx: &Tx,
+    ctl: &prewrite::Control,
+) -> Result<edl::Target> {
+    let ready = |target: &edl::Target| -> Result<()> {
+        check(target)?;
+        if ctl.cancelled() {
+            return Err("Cancelled".into());
+        }
+        Ok(())
+    };
+    let Some(first) = run_loader(&mut command(&target, false), tx, ctl)? else {
+        return Ok(target);
+    };
+    if !first.silent() {
+        return Err(first.error.into());
+    }
+    diagnostics::event("sahara_retry=reset");
+    note(tx, 0.05, RESET);
+    ready(&target)?;
+    let Some(second) = run_loader(&mut command(&target, true), tx, ctl)? else {
+        return Ok(target);
+    };
+    if second.silent() {
+        return Err(SILENT.into());
+    }
+    if !second.cut() {
+        return Err(second.error.into());
+    }
+    // The reset made the tablet connect anew. That needs no second reset.
+    diagnostics::event("sahara_retry=reconnected");
+    note(tx, 0.05, BACK);
+    let target = again(&target)?.ok_or(SILENT)?;
+    ready(&target)?;
+    match run_loader(&mut command(&target, false), tx, ctl)? {
+        None => Ok(target),
+        Some(third) if third.silent() => Err(SILENT.into()),
+        Some(third) => Err(third.error.into()),
+    }
+}
+
+#[cfg(test)]
+pub fn sahara(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
+    ctl.run(prewrite::Phase::Loader, || {
+        run_loader(c, tx, ctl)?.map_or(Ok(()), |refused| Err(refused.error.into()))
+    })
+}
+
+/// None when the loader was sent.
+fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<Option<Refused>> {
     let log = tempfile::NamedTempFile::new()?;
     let mut input = log.reopen()?;
     let mut raw = tool_log::ToolLog::start(c, log.path());
@@ -85,8 +195,10 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
     let mut notice = LOADER_NOTICE;
     let mut lines = Lines::default();
     let mut failure = false;
+    let mut refused = Refused::default();
     let mut inspect = |line: &str| {
         let message = body(line);
+        refused.line(&message);
         failure |= host_error(&message)
             || message.contains("sahara protocol error")
             || message.contains("using sahara protocol failed");
@@ -97,9 +209,10 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
             lines.read(&mut input, true, &mut inspect)?;
             if !status.success() || failure {
                 diagnostics::tool_file(log.path());
-                return Err(format!("Firehose 로더 전송 실패 ({status})").into());
+                refused.error = format!("Firehose 로더 전송 실패 ({status})");
+                return Ok(Some(refused));
             }
-            return Ok(());
+            return Ok(None);
         }
         let elapsed = started.elapsed();
         if elapsed >= notice {
@@ -291,6 +404,211 @@ mod tests {
             let path=temp.path().join(format!("mock-{i}.log"));
             assert_eq!(write(ps().arg(line),&path,&tx).is_ok(),*ok,"case {i}");
             assert!(path.metadata().unwrap().len()>0);
+        }
+    }
+
+    // What the real tool prints, here printed by PowerShell.
+    const WAIT: &str = "'12:00:00: EVENT: STATE <-- SAHARA_WAIT_HELLO';";
+    const NOTHING: &str = "'12:01:30: ERROR: function: sahara_rx_data:276 Unable to read packet header. Only read 0 bytes.'; '12:01:30: ERROR: function: sahara_main:982 Sahara protocol error'; exit 1";
+    const HEARD: &str = "'12:00:00: EVENT: RECEIVED <-- SAHARA_HELLO';";
+    const CUT: &str = "'12:00:00: ERROR: function: rx_data:246 Error occurred while reading from COM port'; exit 1";
+
+    type Tries = Vec<(String, bool)>;
+    fn tries(scripts: &[String], back: Option<&str>, safe: bool) -> (Result<String>, Tries, String) {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let ctl = prewrite::Control::default();
+        let mut result = Err("".into());
+        let shown = diagnostics::shown(|tx| {
+            let command = |target: &edl::Target, reset| {
+                let n = calls.borrow().len();
+                calls.borrow_mut().push((target.port.clone(), reset));
+                let mut c = ps();
+                c.arg(&scripts[n]);
+                c
+            };
+            let check = |_: &_| if safe { Ok(()) } else { Err(edl::CHANGED.into()) };
+            let again = |_: &_| Ok(back.map(|port| edl::fixture(port, 1)));
+            result = ctl.run(prewrite::Phase::Loader, || {
+                send_loader(edl::fixture("COM5", 1), command, check, again, tx, &ctl).map(|t| t.port)
+            });
+        });
+        let shown = shown.into_iter().map(|(_, line)| line + "\n").collect();
+        (result, calls.into_inner(), shown)
+    }
+
+    #[test]
+    fn only_a_silent_tablet_is_reset_and_only_once() {
+        let silent = format!("{WAIT}{NOTHING}");
+        let late = format!("{WAIT}{HEARD}{NOTHING}");
+        let cut = format!("{WAIT}{CUT}");
+        let closed = "'ERROR: Could not connect to COM5'; exit 1".to_owned();
+        let sent = format!("{WAIT}{HEARD}'File transferred successfully'");
+        let failed = "Firehose 로더 전송 실패";
+        let com5 = |reset| ("COM5".to_owned(), reset);
+        let com9 = ("COM9".to_owned(), false);
+        for (scripts, back, want, calls) in [
+            (vec![&sent], None, Ok("COM5"), vec![com5(false)]),
+            // Not silent: the loader may be on its way, or the port did not open.
+            (vec![&late], None, Err(failed), vec![com5(false)]),
+            (vec![&cut], None, Err(failed), vec![com5(false)]),
+            (vec![&closed], None, Err(failed), vec![com5(false)]),
+            (vec![&NOTHING.to_owned()], None, Err(failed), vec![com5(false)]),
+            (vec![&silent, &sent], None, Ok("COM5"), vec![com5(false), com5(true)]),
+            (vec![&silent, &silent], None, Err(SILENT), vec![com5(false), com5(true)]),
+            (vec![&silent, &late], None, Err(failed), vec![com5(false), com5(true)]),
+            (vec![&silent, &closed], None, Err(failed), vec![com5(false), com5(true)]),
+            // The reset gave the tablet a new port, or it stayed away.
+            (vec![&silent, &cut, &sent], Some("COM9"), Ok("COM9"), vec![com5(false), com5(true), com9.clone()]),
+            (vec![&silent, &cut, &silent], Some("COM9"), Err(SILENT), vec![com5(false), com5(true), com9.clone()]),
+            (vec![&silent, &cut, &cut], Some("COM9"), Err(failed), vec![com5(false), com5(true), com9]),
+            (vec![&silent, &cut], None, Err(SILENT), vec![com5(false), com5(true)]),
+        ] {
+            let scripts: Vec<_> = scripts.into_iter().cloned().collect();
+            let (result, made, shown) = tries(&scripts, back, true);
+            match (&result, want) {
+                (Ok(port), Ok(want)) => assert_eq!(port, want),
+                (Err(e), Err(want)) => assert!(e.to_string().starts_with(want), "{e} {scripts:?}"),
+                _ => panic!("{result:?} {scripts:?}"),
+            }
+            assert_eq!(made, calls, "{scripts:?}");
+            // Each try is on the screen, and the note stands between the first two.
+            assert_eq!(shown.matches("tool=powershell exit=").count(), calls.len(), "{shown}");
+            assert_eq!(shown.matches(RESET).count(), usize::from(calls.len() > 1), "{shown}");
+            if calls.len() > 1 {
+                let (before, after) = shown.split_once(RESET).unwrap();
+                assert!(before.contains("] 12:01:30: ERROR") && after.contains("tool=powershell start"));
+            }
+        }
+        // Another device since: nothing more is sent.
+        let (result, made, _) = tries(&[silent], None, false);
+        assert_eq!(result.unwrap_err().to_string(), edl::CHANGED);
+        assert_eq!(made.len(), 1);
+    }
+
+    #[test]
+    fn a_stop_counts_between_and_during_the_tries() {
+        for during in [false, true] {
+            let ctl = prewrite::Control::default();
+            let calls = std::cell::Cell::new(0);
+            let (tx, _) = mpsc::channel();
+            let started = Instant::now();
+            let e = ctl
+                .run(prewrite::Phase::Loader, || {
+                    let command = |_: &_, reset: bool| {
+                        calls.set(calls.get() + 1);
+                        assert_eq!(reset, calls.get() == 2);
+                        let mut c = ps();
+                        if reset {
+                            c.arg("Start-Sleep 60");
+                            let other = ctl.clone();
+                            thread::spawn(move || {
+                                thread::sleep(Duration::from_secs(1));
+                                assert!(other.cancel(prewrite::Phase::Loader));
+                            });
+                        } else {
+                            c.arg(format!("{WAIT}{NOTHING}"));
+                        }
+                        c
+                    };
+                    let check = |_: &_| {
+                        assert!(during || ctl.cancel(prewrite::Phase::Loader));
+                        Ok(())
+                    };
+                    send_loader(edl::fixture("COM5", 1), command, check, |_| panic!(), &tx, &ctl).map(|_| ())
+                })
+                .unwrap_err();
+            assert!(e.to_string().starts_with("EDL 작업을 중단했습니다"), "{e}");
+            assert_eq!(calls.get(), if during { 2 } else { 1 });
+            assert!(started.elapsed() < Duration::from_secs(40));
+        }
+    }
+
+    #[test]
+    fn the_retry_is_explained_in_every_language() {
+        let table = Languages::parse(include_str!("languages.txt")).unwrap();
+        for text in [RESET, BACK, SILENT] {
+            for i in 1..table.names.len() {
+                let shown = table.translate(i, text);
+                assert!(shown.contains("9008") && !shown.chars().any(|c| ('\u{ac00}'..='\u{d7a3}').contains(&c)), "{shown}");
+            }
+        }
+    }
+
+    /// A pipe that behaves like a tablet in 9008, one letter for each connection.
+    /// S says nothing. Z takes the reset and says nothing. X takes the reset and
+    /// leaves. R takes the reset and then the loader. N takes the loader.
+    const TABLET: &str = r#"
+$ErrorActionPreference='Stop'
+$p=New-Object IO.Pipes.NamedPipeServerStream('tb371fc-qa-reset','InOut',1,'Message','Asynchronous')
+function get($n){$b=New-Object byte[] $n;$o=0;while($o -lt $n){$k=$p.Read($b,$o,$n-$o);if($k -eq 0){throw 'closed'};$o+=$k};,$b}
+function put($w){$b=[byte[]]($w|%{[BitConverter]::GetBytes([uint32]$_)});$p.Write($b,0,$b.Length);$p.Flush()}
+foreach($mode in $modes.ToCharArray()){
+ $p.WaitForConnection()
+ if('ZXR'.Contains($mode)){$r=get 48;if($r[0] -ne 0x13 -or $r[4] -ne 48){throw 'no reset'};'reset'}
+ if('SZ'.Contains($mode)){Start-Sleep -Milliseconds 300;$p.Write((New-Object byte[] 1),0,0);'silent'}
+ if('RN'.Contains($mode)){
+  put @(1,48,2,1,1024,0,0,0,0,0,0,0)
+  $r=get 48;if($r[0] -ne 2){throw 'no answer'}
+  $out=[IO.File]::Create($got);$at=0
+  while($at -lt $size){$n=[Math]::Min(65536,$size-$at);put @(18,32,13,0,$at,0,$n,0);$d=get $n;$out.Write($d,0,$n);$at+=$n}
+  $out.Close()
+  put @(4,16,13,0);$r=get 8;if($r[0] -ne 5){throw 'no end'}
+  put @(6,12,1);'loader'
+ }
+ if($mode -ne 'X'){try{if($p.Read((New-Object byte[] 1),0,1) -ne 0){'more'}}catch{}}
+ $p.Disconnect()
+}"#;
+
+    #[test]
+    #[ignore = "requires TB371FC_SAHARA with the path of the bundled QSaharaServer.exe"]
+    fn the_real_tool_resets_a_pretend_tablet() {
+        let program = PathBuf::from(std::env::var_os("TB371FC_SAHARA").unwrap());
+        let data: Vec<u8> = (0..700_001u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        for (modes, want, seen) in [
+            ("N", Ok(()), "loader"),
+            ("SR", Ok(()), "silent reset loader"),
+            ("SZ", Err(SILENT), "silent reset silent"),
+            ("SXN", Ok(()), "silent reset loader"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            fs::create_dir(root.path().join("tools")).unwrap();
+            fs::write(root.path().join("tools").join(LOADER), &data).unwrap();
+            let got = root.path().join("got.bin");
+            let script = format!("$modes='{modes}';$size={};$got='{}'\n{TABLET}", data.len(), got.display());
+            let tablet = ps().arg(script).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            while !fs::read_dir(r"\\.\pipe\").unwrap().flatten().any(|f| f.file_name() == "tb371fc-qa-reset") {
+                thread::sleep(Duration::from_millis(100));
+            }
+            let ctl = prewrite::Control::default();
+            let mut result = Ok(());
+            let shown = diagnostics::shown(|tx| {
+                result = ctl.run(prewrite::Phase::Loader, || {
+                    let command = |t: &_, reset| command(&program, root.path(), t, reset);
+                    let again = |_: &_| {
+                        thread::sleep(Duration::from_secs(1));
+                        Ok(Some(edl::fixture(r"pipe\tb371fc-qa-reset", 1)))
+                    };
+                    let first = edl::fixture(r"pipe\tb371fc-qa-reset", 1);
+                    send_loader(first, command, |_| Ok(()), again, tx, &ctl).map(|_| ())
+                });
+            });
+            let shown: Vec<_> = shown.into_iter().map(|(_, l)| l).collect();
+            let tablet = tablet.wait_with_output().unwrap();
+            let said = String::from_utf8_lossy(&tablet.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+            let errors = String::from_utf8_lossy(&tablet.stderr).into_owned();
+            println!("== {modes}: {result:?} | {said} | {errors}");
+            for line in shown.iter().filter(|l| !l.contains("Sahara mappings") && l.len() < 200) {
+                println!("{line}");
+            }
+            assert_eq!(result.as_ref().map(|_| ()).map_err(|e| e.to_string()), want.map_err(str::to_owned));
+            assert_eq!(said, seen, "{errors}");
+            assert_eq!(shown.iter().filter(|l| l.contains(" -k ")).count(), usize::from(modes != "N"));
+            assert_eq!(shown.iter().filter(|l| l.starts_with("tool=QSaharaServer exit=")).count(), modes.len());
+            if want.is_ok() {
+                assert!(fs::read(&got).unwrap() == data);
+            } else {
+                assert!(!got.exists());
+            }
         }
     }
 

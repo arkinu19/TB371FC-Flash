@@ -215,7 +215,8 @@ impl App {
             let trace = diagnostics::begin(usize::from(job != Job::Inspect), None, &tx);
             diagnostics::event(&format!("kind=backup job={job:?}"));
             let result = backup::run_job(job, &folder, lang, &tx, &prompts, ctl);
-            if trace.is_some() && !diagnostics::finish(&result, ctl.cancelled()) {
+            let saved = diagnostics::finish(&result, ctl.cancelled());
+            if trace.is_some() && !saved {
                 note(&tx, 0., "진단 로그 일부를 저장하지 못했습니다.");
             }
             match result {

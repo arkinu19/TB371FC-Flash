@@ -913,20 +913,10 @@ pub fn run_job(
         diagnostics::event("stage=manual_9008_confirmation");
         manual_port::confirm(prompts, &target, tx)?;
     }
-    let port = format!(r"\\.\{}", target.port);
     flash_session::before_transfer(&target)?;
     diagnostics::event("stage=sahara");
     say.at(0.05, "@sb_loader", &[]);
-    transfer_watch::sahara(
-        cmd(tools.join("QSaharaServer.exe")).current_dir(root).args([
-            "-p",
-            &port,
-            "-s",
-            &format!("13:{}", Path::new("tools").join(LOADER).display()),
-        ]),
-        tx,
-        ctl,
-    )?;
+    let target = transfer_watch::loader(&tools, root, target, tx, ctl)?;
     thread::sleep(Duration::from_secs(2));
     let wire = Edl {
         tools: &tools,

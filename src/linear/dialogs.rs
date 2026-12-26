@@ -67,6 +67,40 @@ fn log_folder() -> PathBuf {
     }
 }
 
+/// The whole log, the newest line first. A log may have many thousand lines, so
+/// only those in view are drawn and a few more are measured in each frame. Until
+/// then the height of a line is a guess.
+fn log_lines(ui: &mut Ui, view: egui::Rect, log: &History, tr: &Translate<'_>, lang: usize) {
+    const SIZE: f32 = 13.;
+    const GAP: f32 = 5.;
+    let (wide, at) = (ui.available_width(), ui.max_rect().min);
+    let shape = [wide, font(SIZE, false).size];
+    let row = galley(ui, "0", SIZE, TEXT, false, wide).size();
+    let room = (wide / row.x).max(1.);
+    let mut spare = 200;
+    let mut y = 0.;
+    for line in log.lines.iter().rev() {
+        let known = line.tall.get().filter(|t| (t.0, t.1) == (shape, lang)).map(|t| t.2);
+        let mut tall = known.unwrap_or_else(|| (line.len() as f32 / room).ceil().max(1.) * row.y);
+        let seen = y <= view.max.y && y + tall >= view.min.y;
+        if known.is_none() && (seen || spare > 0) {
+            spare -= i32::from(!seen);
+            tall = galley(ui, &line.show(tr), SIZE, TEXT, false, wide).size().y;
+            line.tall.set(Some((shape, lang, tall)));
+        }
+        if seen {
+            let place = egui::Rect::from_min_size(at + vec2(0., y), vec2(wide, tall));
+            let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(place));
+            text(&mut cell, line.show(tr), SIZE, if line.bad() { ERROR } else { TEXT }, false);
+        }
+        y += tall + GAP;
+    }
+    if spare == 0 {
+        ui.ctx().request_repaint();
+    }
+    ui.allocate_space(vec2(wide, y));
+}
+
 impl App {
     pub(super) fn show_dialogs(
         &mut self,
@@ -103,17 +137,12 @@ impl App {
                         .id_salt("log-lines")
                         .max_height(room)
                         .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 5.;
+                        .show_viewport(ui, |ui, view| {
                             ui.set_width(ui.available_width() - 6.);
                             if self.history.lines.is_empty() {
                                 text(ui, w(lang, "@log_empty"), 14., SOFT, false);
                             }
-                            for line in self.history.lines.iter().rev() {
-                                let bad = line.contains("]  ERROR  ");
-                                let ink = if bad { ERROR } else { TEXT };
-                                text(ui, tr(line), 13., ink, false);
-                            }
+                            log_lines(ui, view, &self.history, tr, lang);
                         });
                 });
             ui.add_space(6.);
@@ -122,8 +151,7 @@ impl App {
                 let some = !self.history.lines.is_empty();
                 let key = if self.flow.copied { "@copied" } else { "@log_copy" };
                 if act(ui, w(lang, key), Look::Small, some) {
-                    let all: Vec<String> = self.history.lines.iter().map(|l| tr(l)).collect();
-                    ctx.copy_text(all.join("\r\n"));
+                    ctx.copy_text(self.history.copy(tr));
                     self.flow.copied = true;
                 }
                 if act(ui, w(lang, "@log_open"), Look::Small, log_folder().is_dir()) {

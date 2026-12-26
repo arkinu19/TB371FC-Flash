@@ -1,4 +1,14 @@
-TB371FC Flash v2.0.5 / Windows x64
+TB371FC Flash v2.0.6 / Windows x64
+
+## v2.0.6 작업 로그 화면에 9008 원문 표시
+
+9008 전송 도구(QSaharaServer, fh_loader)가 출력한 원문이 앱의 작업 로그에도 모두 나오고, 로그를 복사할 때 함께 들어갑니다. 2.0.5에서는 진단 로그 파일에만 남았습니다.
+QSaharaServer가 연결 단계를 더 자세히 출력합니다.
+태블릿이 아무 응답도 하지 않으면 9008 상태를 초기화하고 한 번 더 시도합니다. 초기화를 지원하지 않는 기기도 있습니다.
+
+The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) now also appears in the app's activity log and is included when you copy the log. In 2.0.5 it was only kept in the diagnostic log file.
+QSaharaServer now prints each step of the connection in more detail.
+If the tablet does not answer at all, its 9008 state is reset and the connection is tried once more. Some devices do not support the reset.
 
 ## v2.0.5 9008 원문 기록
 
@@ -131,7 +141,7 @@ Remove previous OTA patches only when an older ROM still appears after the new R
 
 USB 진단 로그 · v1.4.1
 
-파일 검증이나 EDL 설치를 시작하면 실행 폴더의 logs 폴더에 diagnostic-*.log가 생깁니다. 실행 폴더에 쓸 수 없으면 %LOCALAPPDATA%\TB371FC-Flash\logs, 이후 %TEMP%\TB371FC-Flash\logs 순서로 시도합니다. 작업 로그에서 ‘진단 로그’ 옆의 경로를 확인하세요. 2.0.5부터는 9008 전송 도구가 출력한 원문도 이 파일에 모두 남습니다. 중단 시 해당 시도의 진단 파일을 첨부하세요. 원본 시리얼, 전체 USB 식별자와 사용자 경로는 진단 파일에 기록하지 않습니다. 실제 쓰기 로그 flash-*.log는 기존 위치에 별도로 저장됩니다.
+파일 검증이나 EDL 설치를 시작하면 실행 폴더의 logs 폴더에 diagnostic-*.log가 생깁니다. 실행 폴더에 쓸 수 없으면 %LOCALAPPDATA%\TB371FC-Flash\logs, 이후 %TEMP%\TB371FC-Flash\logs 순서로 시도합니다. 작업 로그에서 ‘진단 로그’ 옆의 경로를 확인하세요. 2.0.5부터는 9008 전송 도구가 출력한 원문도 이 파일에 모두 남습니다. 2.0.6부터는 앱의 작업 로그 화면에도 나옵니다. 중단 시 해당 시도의 진단 파일을 첨부하세요. 원본 시리얼, 전체 USB 식별자와 사용자 경로는 진단 파일에 기록하지 않습니다. 실제 쓰기 로그 flash-*.log는 기존 위치에 별도로 저장됩니다.
 
 Flash → 시스템 재설치 / 업데이트 EDL 플래싱 / 커널 설치
 실행 파일 옆에 profiles, tools, driver 폴더를 유지하세요. 새 패키지 등록 방법은 GITHUB-등록.md를 참고하세요.

@@ -9,7 +9,9 @@ use std::{
 };
 pub struct Trace {
     start: Instant,
-    file: File,
+    /// None when no folder can be written. The log on the screen still gets the tools.
+    file: Option<File>,
+    screen: Option<Tx>,
     failed: bool,
 }
 impl Trace {
@@ -17,7 +19,14 @@ impl Trace {
     pub fn put(&mut self, lines: &[impl AsRef<str>]) {
         let time = self.start.elapsed().as_millis();
         let text: String = lines.iter().map(|l| format!("+{time}ms {}\n", l.as_ref())).collect();
-        self.failed |= self.file.write_all(text.as_bytes()).is_err();
+        self.failed |= self.file.as_mut().is_none_or(|f| f.write_all(text.as_bytes()).is_err());
+    }
+    /// Lines of the 9008 tools, which the log on the screen shows as well.
+    pub fn tool(&mut self, lines: &[String]) {
+        self.put(lines);
+        if let Some(tx) = &self.screen {
+            lines.iter().for_each(|l| note(tx, RAW, l));
+        }
     }
 }
 pub type Shared = Arc<Mutex<Trace>>;
@@ -55,7 +64,17 @@ pub fn event(label: &str) {
         log.put(&[label]);
     }
 }
-fn open_in(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+fn open_in(dirs: impl IntoIterator<Item = PathBuf>, screen: Option<Tx>) -> Option<PathBuf> {
+    let (file, path) = create(dirs).unzip();
+    adopt(Some(Arc::new(Mutex::new(Trace {
+        start: Instant::now(),
+        file,
+        screen,
+        failed: false,
+    }))));
+    path
+}
+fn create(dirs: impl IntoIterator<Item = PathBuf>) -> Option<(File, PathBuf)> {
     for dir in dirs {
         if fs::create_dir_all(&dir).is_err() {
             continue;
@@ -76,12 +95,7 @@ fn open_in(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
             {
                 continue;
             }
-            adopt(Some(Arc::new(Mutex::new(Trace {
-                start: Instant::now(),
-                file,
-                failed: false,
-            }))));
-            return Some(path);
+            return Some((file, path));
         }
     }
     None
@@ -96,7 +110,7 @@ pub fn begin(n: usize, p: Option<&Value>, tx: &Tx) -> Option<PathBuf> {
         dirs.push(PathBuf::from(dir).join("TB371FC-Flash/logs"));
     }
     dirs.push(std::env::temp_dir().join("TB371FC-Flash/logs"));
-    let path = open_in(dirs);
+    let path = open_in(dirs, Some(tx.clone()));
     match &path {
         Some(file) => note(tx, 0., format!("진단 로그 · {}", file.display())),
         None => note(
@@ -291,14 +305,25 @@ pub fn finish(result: &Result<String>, cancelled: bool) -> bool {
         event("result=success")
     }
     TRACE.with(|slot| slot.borrow_mut().take()).is_none_or(|log| {
-        log.lock().is_ok_and(|log| !log.failed && log.file.sync_data().is_ok())
+        log.lock().is_ok_and(|log| !log.failed && log.file.as_ref().is_some_and(|f| f.sync_data().is_ok()))
     })
+}
+/// What the screen gets of `work` when no log file can be written.
+#[cfg(test)]
+pub fn shown(work: impl FnOnce(&Tx)) -> Vec<(f32, String)> {
+    let (tx, rx) = mpsc::channel();
+    assert!(open_in([], Some(tx.clone())).is_none());
+    work(&tx);
+    assert!(!finish(&Ok(String::new()), false));
+    drop(tx);
+    // Ends only when the log has let go of the channel, as the window needs it.
+    rx.iter().collect()
 }
 /// The log of `work`, which also gets its path to read it meanwhile.
 #[cfg(test)]
 pub fn logged(work: impl FnOnce(&Path)) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let path = open_in([dir.path().to_owned()]).unwrap();
+    let path = open_in([dir.path().to_owned()], None).unwrap();
     work(&path);
     assert!(finish(&Ok(String::new()), false));
     fs::read_to_string(path).unwrap()
@@ -311,7 +336,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blocked = dir.path().join("file");
         File::create_new(&blocked).unwrap();
-        let path = open_in([blocked, dir.path().join("backup")]).unwrap();
+        let path = open_in([blocked, dir.path().join("backup")], None).unwrap();
         event("stage=usb");
         assert!(finish(
             &Err("USB 연결 위치를 확인할 수 없습니다. SECRET C:\\Users\\test".into()),
@@ -369,7 +394,7 @@ mod tests {
             ("EDL size mismatch · C:\\Users\\x\\y", "reason=EDL size mismatch · [path]"),
         ] {
             let d = tempfile::tempdir().unwrap();
-            let path = open_in([d.path().to_owned()]).unwrap();
+            let path = open_in([d.path().to_owned()], None).unwrap();
             assert!(finish(&Err(error.into()), false));
             let text = fs::read_to_string(path).unwrap();
             assert!(text.contains(want) && !text.contains("Users"), "{text}");
@@ -395,7 +420,7 @@ mod tests {
     fn separate_attempts_and_cancel() {
         let d = tempfile::tempdir().unwrap();
         for (cancel, label) in [(true, "cancelled"), (false, "success")] {
-            let path = open_in([d.path().to_owned()]).unwrap();
+            let path = open_in([d.path().to_owned()], None).unwrap();
             assert!(finish(&Ok("private path".into()), cancel));
             let data = fs::read_to_string(path).unwrap();
             assert!(data.contains(label) && !data.contains("private path"));

@@ -10,6 +10,12 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## New in v2.0.6: 9008 output in the activity log
+
+- The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) now also appears in the app's activity log and is included when you copy the log. In 2.0.5 it was only kept in the diagnostic log file.
+- QSaharaServer now prints each step of the connection in more detail.
+- If the tablet does not answer at all, its 9008 state is reset and the connection is tried once more. Some devices do not support the reset.
+
 ## New in v2.0.5: full output of the 9008 tools in the log
 
 - The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) is now kept in the diagnostic log, whether the transfer succeeds, fails, is cancelled or the tool cannot start.

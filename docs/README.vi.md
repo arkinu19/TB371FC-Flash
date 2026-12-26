@@ -10,6 +10,12 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## Mới trong v2.0.6: hiển thị nội dung của công cụ 9008 trong nhật ký
+
+- Toàn bộ nội dung do các công cụ truyền dữ liệu 9008 (QSaharaServer và fh_loader) xuất ra giờ cũng hiện trong nhật ký của ứng dụng và có trong bản sao chép nhật ký. Ở 2.0.5, nội dung này chỉ được lưu trong tệp nhật ký chẩn đoán.
+- QSaharaServer xuất chi tiết hơn từng bước kết nối.
+- Nếu máy hoàn toàn không phản hồi, ứng dụng đặt lại trạng thái 9008 và thử kết nối thêm một lần. Một số thiết bị không hỗ trợ việc đặt lại này.
+
 ## Mới trong v2.0.5: ghi đầy đủ nội dung của công cụ 9008
 
 - Toàn bộ nội dung do các công cụ truyền dữ liệu 9008 (QSaharaServer và fh_loader) xuất ra được lưu trong nhật ký chẩn đoán, kể cả khi thành công, thất bại, bị hủy hoặc công cụ không khởi động được.

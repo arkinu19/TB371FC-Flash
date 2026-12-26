@@ -441,6 +441,15 @@ const SCENES: &[Scene] = &[
         for n in 0..12 {
             a.history.push("QA", &format!("Sample {n}"));
         }
+        for line in [
+            r"tool=QSaharaServer start port=COM5 args=-v 1 -p \\.\COM5 -s 13:tools\prog_firehose_ddr.elf",
+            "[QSaharaServer] 13:22:24: EVENT: STATE <-- SAHARA_WAIT_HELLO",
+            "[QSaharaServer] 13:22:24: INFO: function: sahara_rx_data:271 Read 8 bytes, Header indicates command 1 and packet length 48 bytes",
+            "tool=QSaharaServer exit=1 after=90172ms lines=36 bytes=1290",
+        ] {
+            a.history.raw(line);
+        }
+        a.history.push("ERROR", "\u{c911}\u{b2e8} \u{b7} Firehose \u{b85c}\u{b354} \u{c804}\u{c1a1} \u{c2e4}\u{d328}");
         a.flow.dialog = Some(Dialog::Log);
     }),
     ("36-settings", |a| a.flow.dialog = Some(Dialog::Settings)),

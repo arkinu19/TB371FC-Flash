@@ -162,6 +162,8 @@ fn hash(r: &mut impl Read, n: u64) -> Result<String> {
     Ok(format!("{:x}", h.finalize()))
 }
 type Tx = Sender<(f32, String)>;
+/// In place of a progress: a line of a 9008 tool, only for the log.
+const RAW: f32 = f32::INFINITY;
 fn note(tx: &Tx, f: f32, s: impl Into<String>) {
     let _ = tx.send((f, s.into()));
 }
@@ -533,17 +535,12 @@ fn flash(
     // Nobody is asked again here: "one TB371FC only" was ticked before the start,
     // more than one 9008 device stops, and the same device is checked below.
     diagnostics::event(&format!("late_9008={late}"));
-    let port = format!(r"\\.\{}", target.port);
     flash_session::before_transfer(&target)?;
-    let loader = Path::new("tools").join(LOADER);
     note(tx, 0.05, "9008 연결됨 · Firehose 로더 전송 중");
     diagnostics::event("stage=sahara");
-    transfer_watch::sahara(
-        cmd(tools.join("QSaharaServer.exe"))
-            .current_dir(root)
-            .args(["-p", &port, "-s", &format!("13:{}", loader.display())]),
-        tx, &dl.prewrite,
-    )?;
+    // A reset of the 9008 state may have given the tablet another port.
+    let target = transfer_watch::loader(&tools, root, target, tx, &dl.prewrite)?;
+    let port = format!(r"\\.\{}", target.port);
     thread::sleep(Duration::from_secs(2));
     let transfer = || -> Result<String> {
         if kind(p) == "edl_force49" {
@@ -780,10 +777,34 @@ fn same_amount(a: &str, b: &str) -> bool {
     let words = |s: &str| s.replace(|c: char| c.is_ascii_digit() || c == '.', "");
     (a.contains(" GiB / ") || a.ends_with('%')) && words(a) == words(b)
 }
+/// One line of the log on the screen.
+struct Line {
+    text: String,
+    /// Printed by a 9008 tool: shown and copied as it is.
+    raw: bool,
+    /// Its height, and the width, text size and language it was measured for.
+    tall: std::cell::Cell<Option<([f32; 2], usize, f32)>>,
+}
+impl std::ops::Deref for Line {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+impl Line {
+    fn show(&self, tr: &dyn Fn(&str) -> String) -> String {
+        if self.raw { self.text.clone() } else { tr(&self.text) }
+    }
+    fn bad(&self) -> bool {
+        !self.raw && self.text.contains("]  ERROR  ")
+    }
+}
+/// The tools print a few thousand lines in one installation. All of them stay.
+const LOG_LINES: usize = 100_000;
 struct History {
     dropped: u64,
     start: std::time::Instant,
-    lines: std::collections::VecDeque<String>,
+    lines: std::collections::VecDeque<Line>,
 }
 impl History {
     fn new() -> Self {
@@ -794,24 +815,32 @@ impl History {
         }
     }
     fn push(&mut self, area: &str, msg: &str) {
-        let t = self.start.elapsed().as_secs();
-        // A running amount keeps one line, so it cannot push the rest out.
+        // A running amount keeps one line, so it cannot push the rest out. The
+        // tools may have printed something since.
         let new = format!("{area}  ·  {msg}");
-        let last = self.lines.back().and_then(|l| l.split_once("]  "));
-        if last.is_some_and(|(_, old)| same_amount(old, &new)) {
-            self.lines.pop_back();
+        let last = self.lines.iter().rposition(|l| !l.raw);
+        let old = last.and_then(|i| self.lines[i].split_once("]  "));
+        if old.is_some_and(|(_, old)| same_amount(old, &new)) {
+            last.and_then(|i| self.lines.remove(i));
         }
-        if self.lines.len() >= 500 {
+        self.add(area, &msg.chars().take(2048).collect::<String>(), false);
+    }
+    /// A line of a 9008 tool, whole.
+    fn raw(&mut self, text: &str) {
+        self.add("9008 LOG", text, true);
+    }
+    fn add(&mut self, area: &str, msg: &str, raw: bool) {
+        let t = self.start.elapsed().as_secs();
+        if self.lines.len() >= LOG_LINES {
             self.lines.pop_front();
             self.dropped = self.dropped.wrapping_add(1);
         }
-        self.lines.push_back(format!(
-            "[+{:02}:{:02}:{:02}]  {area}  ·  {}",
-            t / 3600,
-            t / 60 % 60,
-            t % 60,
-            msg.chars().take(2048).collect::<String>()
-        ));
+        let text = format!("[+{:02}:{:02}:{:02}]  {area}  ·  {msg}", t / 3600, t / 60 % 60, t % 60);
+        self.lines.push_back(Line { text, raw, tall: Default::default() });
+    }
+    /// The whole log as it is copied.
+    fn copy(&self, tr: &dyn Fn(&str) -> String) -> String {
+        self.lines.iter().map(|l| l.show(tr)).collect::<Vec<_>>().join("\r\n")
     }
 }
 struct App {
@@ -949,7 +978,8 @@ impl App {
             }
             let trace = diagnostics::begin(n, item.as_ref(), &tx);
             let result = task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref());
-            if trace.is_some() && !diagnostics::finish(&result, dl.stopped() || dl.prewrite.cancelled()) {
+            let saved = diagnostics::finish(&result, dl.stopped() || dl.prewrite.cancelled());
+            if trace.is_some() && !saved {
                 note(&tx, 0., "진단 로그 일부를 저장하지 못했습니다.");
             }
             match result {
@@ -959,6 +989,25 @@ impl App {
                 Err(e) => note(&tx, -1., format!("중단 · {e}")),
             }
         });
+    }
+}
+impl App {
+    /// What a job says about itself.
+    fn told(&mut self, n: f32, s: String) {
+        if n == RAW {
+            return self.history.raw(&s);
+        }
+        let area = if n < 0. {
+            "ERROR"
+        } else if n == 1. {
+            "OK"
+        } else {
+            "INFO"
+        };
+        self.history.push(area, &s);
+        self.flow.hear(&s);
+        self.status = s;
+        self.progress = n;
     }
 }
 impl eframe::App for App {
@@ -974,28 +1023,14 @@ impl eframe::App for App {
                     .retain(|e| matches!(e, egui::Event::Screenshot { .. }));
             });
         }
-        if let Some(rx) = &self.worker {
+        if self.worker.is_some() {
             if ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose)
             }
             ctx.request_repaint_after(Duration::from_millis(150));
-            loop {
-                match rx.try_recv() {
-                    Ok((n, s)) => {
-                        self.history.push(
-                            if n < 0. {
-                                "ERROR"
-                            } else if n == 1. {
-                                "OK"
-                            } else {
-                                "INFO"
-                            },
-                            &s,
-                        );
-                        self.flow.hear(&s);
-                        self.status = s;
-                        self.progress = n
-                    }
+            while let Some(news) = self.worker.as_ref().map(|rx| rx.try_recv()) {
+                match news {
+                    Ok((n, s)) => self.told(n, s),
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(_) => {
                         self.worker = None;
@@ -2010,6 +2045,21 @@ mod tests {
         let wanted = ["연결", "읽는 중 299.9 GiB / 300.0 GiB", "확인 중 1.0 GiB / 300.0 GiB", "끝", "끝", "쓰기 · 97.50%"];
         assert_eq!(lines, wanted);
         assert_eq!(flow.heard, wanted);
+    }
+    #[test]
+    fn a_running_amount_keeps_one_line_between_the_lines_of_a_tool() {
+        let mut history = History::new();
+        for n in 0..1000 {
+            history.push("INFO", &format!("쓰기 · {}.{}%", n / 10, n % 10));
+            history.raw(&format!("[fh_loader] {n}% of 100%"));
+        }
+        assert_eq!(history.lines.iter().filter(|l| !l.raw).count(), 1);
+        assert!(history.lines[999].ends_with("쓰기 · 99.9%"));
+        // Neither shortened nor translated.
+        let long = "x 끝 ".repeat(2000);
+        history.raw(&long);
+        assert!(history.copy(&|_| String::new()).ends_with(&format!("  9008 LOG  ·  {long}")));
+        assert_eq!(history.lines.len(), 1002);
     }
     #[test]
     fn language_table() {

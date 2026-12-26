@@ -233,7 +233,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let text = diagnostics::logged(|_| {
             let mut c = cmd(&tool);
-            c.current_dir(folder.path()).args(["-p", r"\\.\COM99", "-s", "13:loader.elf"]);
+            c.current_dir(folder.path()).args(["-v", "1", "-p", r"\\.\COM99", "-s", "13:loader.elf"]);
             diagnostics::event("stage=sahara");
             assert!(transfer_watch::sahara(&mut c, &tx, &prewrite::Control::default()).is_err());
             let mut c = cmd(tool.with_file_name("fh_loader.exe"));
@@ -274,7 +274,7 @@ mod tests {
                 now
             });
             let mut c = cmd(&tool);
-            c.current_dir(folder.path()).args(["-p", r"\\.\pipe\tb371fc-qa", "-s", "13:loader.elf"]);
+            c.current_dir(folder.path()).args(["-v", "1", "-p", r"\\.\pipe\tb371fc-qa", "-s", "13:loader.elf"]);
             assert!(transfer_watch::sahara(&mut c, &tx, &ctl).is_err());
             let now = stop.join().unwrap();
             assert!(now.contains("[QSaharaServer] Binary build date"), "{now}");

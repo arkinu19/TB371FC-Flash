@@ -309,6 +309,15 @@ pub struct Target {
     instance: String,
 }
 
+#[cfg(test)]
+pub fn fixture(port: &str, location: u32) -> Target {
+    Target {
+        port: port.into(),
+        location: usb_location::fixture(location),
+        instance: "instance".into(),
+    }
+}
+
 enum Probe {
     Empty,
     Pending(Driver),
@@ -493,6 +502,31 @@ pub fn scan(refresh: bool) -> (std::result::Result<String, String>, Driver) {
     (Ok(status), driver)
 }
 
+/// The same tablet after a reset of its 9008 state, which may give it another COM
+/// port. None if it does not come back.
+pub fn again(old: &Target, ctl: &prewrite::Control) -> Result<Option<Target>> {
+    // Windows may still list the old connection for a moment.
+    thread::sleep(Duration::from_secs(2));
+    let start = Instant::now();
+    while !ctl.cancelled() && start.elapsed() < Duration::from_secs(30) {
+        if let Some(target) = came_back(old, probe())? {
+            return Ok(Some(target));
+        }
+        thread::sleep(Duration::from_millis(400));
+    }
+    Ok(None)
+}
+
+/// Nobody is asked here, so only the same USB port counts as the same tablet.
+fn came_back(old: &Target, state: Result<Probe>) -> Result<Option<Target>> {
+    match state {
+        Ok(Probe::Multiple) => Err(MULTIPLE.into()),
+        Ok(Probe::Connected(t)) if t.location != old.location => Err(CHANGED.into()),
+        Ok(Probe::Connected(t)) => Ok(Some(t)),
+        _ => Ok(None),
+    }
+}
+
 const RECONFIRM_AFTER: Duration = Duration::from_secs(90);
 const SLOW: &str = "Windows에서 9008 포트를 준비 중입니다. USB 연결을 유지하세요.";
 
@@ -639,11 +673,7 @@ mod tests {
     }
 
     fn target(n: u32) -> Target {
-        Target {
-            port: "COM5".into(),
-            location: usb_location::fixture(n),
-            instance: "instance".into(),
-        }
+        fixture("COM5", n)
     }
 
     #[test]
@@ -682,6 +712,17 @@ mod tests {
             assert!(poll(state, Duration::from_secs(600)).unwrap().is_none());
         }
         assert!(poll(Ok(Probe::Connected(target(1))), Duration::from_secs(600)).unwrap().unwrap().1);
+    }
+
+    #[test]
+    fn a_reset_tablet_is_found_at_its_usb_port_only() {
+        let back = Target { port: "COM9".into(), instance: "other".into(), ..target(1) };
+        assert!(came_back(&target(1), Ok(Probe::Connected(back.clone()))).unwrap() == Some(back));
+        assert!(came_back(&target(1), Ok(Probe::Connected(target(2)))).is_err());
+        assert!(came_back(&target(1), Ok(Probe::Multiple)).is_err());
+        for state in [Ok(Probe::Empty), Ok(Probe::Pending(Driver::Problem)), Err(QUERY.into())] {
+            assert!(came_back(&target(1), state).unwrap().is_none());
+        }
     }
 
     #[test]

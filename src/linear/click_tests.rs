@@ -13,6 +13,7 @@ struct Hand {
     ctx: egui::Context,
     words: Vec<(String, Rect)>,
     time: f64,
+    copied: String,
 }
 impl Hand {
     fn new() -> Self {
@@ -22,7 +23,7 @@ impl Hand {
         theme(&ctx);
         STARTED.take();
         let app = app(&fonts, 0);
-        let mut me = Self { app, ctx, words: Vec::new(), time: 0. };
+        let mut me = Self { app, ctx, words: Vec::new(), time: 0., copied: String::new() };
         me.rest();
         me
     }
@@ -50,6 +51,11 @@ impl Hand {
                     }
                 }
                 _ => {}
+            }
+        }
+        for c in output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = c {
+                self.copied = text;
             }
         }
         self.words.clear();
@@ -535,4 +541,132 @@ fn long_lists_turn_pages_and_dialogs_close() {
     h.tap("@close");
     assert!(h.app.flow.dialog.is_none());
     h.on(Step::File);
+}
+
+/// The log as a person gets it: opened on the screen and copied with its button.
+fn copied_log(h: &mut Hand) -> String {
+    h.app.flow.dialog = Some(Dialog::Log);
+    h.app.flow.copied = false;
+    h.rest();
+    h.tap("@log_copy");
+    std::mem::take(&mut h.copied)
+}
+#[test]
+fn the_log_on_the_screen_holds_every_line_of_the_9008_tools() {
+    type Work = fn(&Tx, &prewrite::Control, &Path) -> Result<()>;
+    let cases: [(&str, Work, &[&str]); 5] = [
+        (
+            "success",
+            |tx, ctl, _| transfer_watch::sahara(ps().arg("'one'; ''; 'two'"), tx, ctl),
+            &["tool=powershell start port=none", "[powershell] one", "[powershell] ", "[powershell] two", "tool=powershell exit=0 "],
+        ),
+        (
+            "failure",
+            |tx, ctl, _| transfer_watch::sahara(ps().arg("'before'; 'ERROR: HA1ABC2D'; exit 1"), tx, ctl),
+            &["[powershell] before", "[powershell] ERROR: [id]", "tool=powershell exit=1 "],
+        ),
+        (
+            "write",
+            // The caller does not show what this one says, as in slot_mark.
+            |_, _, dir| {
+                let mut c = ps();
+                c.arg("'12:00:00: INFO: {percent files transferred 50.00%}'; '12:00:01: ERROR: gone'; exit 2");
+                transfer_watch::write(&mut c, &dir.join("a.log"), &mpsc::channel().0)
+            },
+            &["[powershell] 12:00:00: INFO: {percent files transferred 50.00%}", "[powershell] 12:00:01: ERROR: gone", "tool=powershell exit=2 "],
+        ),
+        (
+            "cancel",
+            |tx, ctl, dir| {
+                let (other, mark) = (ctl.clone(), dir.join("mark"));
+                let mut c = ps();
+                c.arg(format!("'waiting'; New-Item '{}'; Start-Sleep 30", mark.display()));
+                let stop = thread::spawn(move || {
+                    while !mark.exists() {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                    other.cancel(prewrite::Phase::Loader)
+                });
+                let result = transfer_watch::sahara(&mut c, tx, ctl);
+                assert!(stop.join().unwrap());
+                result
+            },
+            &["[powershell] waiting", "tool=powershell stopped_by_flash "],
+        ),
+        (
+            "not started",
+            |tx, ctl, _| {
+                let mut c = cmd(r"C:\no such folder\QSaharaServer.exe");
+                transfer_watch::sahara(c.args(["-p", r"\\.\COM8"]), tx, ctl)
+            },
+            &[r"tool=QSaharaServer start port=COM8 args=-p \\.\COM8", "tool=QSaharaServer not_started io=NotFound win32=Some("],
+        ),
+    ];
+    for (name, work, wanted) in cases {
+        let mut h = Hand::new();
+        let dir = tempfile::tempdir().unwrap();
+        let mut good = false;
+        // Not even a folder for the log file is needed.
+        let said = diagnostics::shown(|tx| {
+            note(tx, 0.05, "Loader");
+            good = work(tx, &Default::default(), dir.path()).is_ok();
+            note(tx, if good { 1. } else { -1. }, "The end");
+        });
+        assert_eq!(good, name == "success", "{name}");
+        said.into_iter().for_each(|(n, s)| h.app.told(n, s));
+        // A line of a tool is no news about the job.
+        assert_eq!(h.app.status, "The end");
+        assert_eq!(h.app.progress, if good { 1. } else { -1. });
+        assert_eq!(h.app.flow.heard, ["Loader", "The end"]);
+        let text = copied_log(&mut h);
+        let mut from = text.lines().skip_while(|l| !l.ends_with("Loader"));
+        for want in wanted {
+            let want = format!("]  9008 LOG  \u{b7}  {want}");
+            let plain = want.ends_with("[powershell] ");
+            let hit = |l: &str| if plain { l.ends_with(&want) } else { l.contains(&want) };
+            assert!(from.any(hit), "{name}: {want}: {text}");
+        }
+        assert!(from.any(|l| l.contains("The end")), "{name}: the result comes after the tools: {text}");
+        assert!(h.words.iter().any(|(s, _)| s.contains(wanted[wanted.len() - 1])), "{name}: not on the screen");
+    }
+}
+#[test]
+fn a_very_long_log_is_whole_and_quick() {
+    let mut h = Hand::new();
+    for n in 0..20_000 {
+        h.app.told(RAW, format!("[fh_loader] line {n} {}", "word ".repeat(n % 40)));
+        if n % 100 == 0 {
+            h.app.told(0.5, format!("Step {n}"));
+        }
+    }
+    let start = std::time::Instant::now();
+    h.app.flow.dialog = Some(Dialog::Log);
+    h.frame(Vec::new());
+    let first = start.elapsed();
+    let text = copied_log(&mut h) + "\r\n";
+    let mut at = 0;
+    for n in 0..20_000 {
+        let want = format!("]  9008 LOG  \u{b7}  [fh_loader] line {n} {}\r\n", "word ".repeat(n % 40));
+        at += text[at..].find(&want).unwrap_or_else(|| panic!("line {n} is gone")) + want.len();
+    }
+    assert_eq!(text.matches("  INFO  ").count(), 200);
+    assert!(h.words.iter().any(|(s, _)| s.contains("line 19999 ")));
+    let start = std::time::Instant::now();
+    (0..150).for_each(|_| h.frame(Vec::new()));
+    let each = start.elapsed() / 150;
+    println!("first frame {first:?}, then {each:?} each");
+    assert!(h.app.history.lines.iter().all(|l| l.tall.get().is_some()));
+    assert!(first < Duration::from_millis(500) && each < Duration::from_millis(100), "{first:?} {each:?}");
+    // All of it can be reached: the oldest line is at the end.
+    let middle = h.words.iter().find(|(s, _)| s.contains("line 19999 ")).unwrap().1.center();
+    h.frame(vec![Event::PointerMoved(middle)]);
+    for _ in 0..60 {
+        h.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., -100_000.),
+            modifiers: Default::default(),
+        }]);
+    }
+    h.rest();
+    assert!(h.words.iter().any(|(s, _)| s.contains("] line 0 ")), "{:?}", h.words);
 }

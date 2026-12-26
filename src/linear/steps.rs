@@ -727,8 +727,7 @@ impl App {
                         ui.set_width(ui.available_width() - 6.);
                         let lines = &self.history.lines;
                         for line in lines.iter().skip(lines.len().saturating_sub(SHOWN)) {
-                            let bad = line.contains("]  ERROR  ");
-                            text(ui, tr(line), 13., if bad { ERROR } else { TEXT }, false);
+                            text(ui, line.show(tr), 13., if line.bad() { ERROR } else { TEXT }, false);
                         }
                     });
             });

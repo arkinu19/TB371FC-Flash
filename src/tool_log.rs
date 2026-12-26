@@ -1,4 +1,5 @@
-//! Everything the 9008 tools print, in the diagnostic log while they run.
+//! Everything the 9008 tools print, on the screen and in the diagnostic log while
+//! they run.
 //! No line is dropped or cut. Only what identifies a person or a tablet is hidden.
 //! The log has its own file cursor and never changes the result of a tool.
 use super::*;
@@ -97,7 +98,7 @@ impl ToolLog {
 
     fn put(&self, lines: &[String]) {
         if let Some(mut trace) = self.trace.as_ref().and_then(|t| t.lock().ok()) {
-            trace.put(lines);
+            trace.tool(lines);
         }
     }
 
