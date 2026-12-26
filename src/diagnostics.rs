@@ -1,17 +1,35 @@
 //! Per-worker diagnostics. Never persist serials, paths, account names or UI history.
-//! Of a failed USB tool only its error lines are kept, after `scrub`.
+//! The output of the 9008 tools is written by `tool_log`, which hides identifiers.
 use super::*;
 use std::{
     cell::RefCell,
     io::Write,
+    sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-struct Trace {
+pub struct Trace {
     start: Instant,
     file: File,
     failed: bool,
 }
-thread_local! { static TRACE:RefCell<Option<Trace>>=const {RefCell::new(None)}; }
+impl Trace {
+    /// Not buffered, so that the lines are still there if the app ends suddenly.
+    pub fn put(&mut self, lines: &[impl AsRef<str>]) {
+        let time = self.start.elapsed().as_millis();
+        let text: String = lines.iter().map(|l| format!("+{time}ms {}\n", l.as_ref())).collect();
+        self.failed |= self.file.write_all(text.as_bytes()).is_err();
+    }
+}
+pub type Shared = Arc<Mutex<Trace>>;
+thread_local! { static TRACE:RefCell<Option<Shared>>=const {RefCell::new(None)}; }
+
+/// The log of this thread, for `adopt` on a thread that helps with the same job.
+pub fn share() -> Option<Shared> {
+    TRACE.with(|slot| slot.borrow().clone())
+}
+pub fn adopt(log: Option<Shared>) {
+    TRACE.with(|slot| *slot.borrow_mut() = log);
+}
 
 /// Stages of the current job. The progress screen follows them.
 static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -33,13 +51,9 @@ pub fn event(label: &str) {
             }
         }
     }
-    TRACE.with(|slot| {
-        if let Some(log) = slot.borrow_mut().as_mut() {
-            if writeln!(log.file, "+{}ms {}", log.start.elapsed().as_millis(), label).is_err() {
-                log.failed = true;
-            }
-        }
-    });
+    if let Some(mut log) = share().as_ref().and_then(|log| log.lock().ok()) {
+        log.put(&[label]);
+    }
 }
 fn open_in(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     for dir in dirs {
@@ -62,13 +76,11 @@ fn open_in(dirs: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
             {
                 continue;
             }
-            TRACE.with(|s| {
-                *s.borrow_mut() = Some(Trace {
-                    start: Instant::now(),
-                    file,
-                    failed: false,
-                })
-            });
+            adopt(Some(Arc::new(Mutex::new(Trace {
+                start: Instant::now(),
+                file,
+                failed: false,
+            }))));
             return Some(path);
         }
     }
@@ -171,7 +183,7 @@ fn scrub_names(text: &str, names: &[String]) -> String {
     out.chars().take(200).collect()
 }
 /// Replace a name wherever it stands alone, in any letter case.
-fn hide(text: &str, name: &str) -> String {
+pub fn hide(text: &str, name: &str) -> String {
     let (low, name) = (text.to_ascii_lowercase(), name.to_ascii_lowercase());
     let (mut out, mut from) = (String::new(), 0);
     for (at, found) in low.match_indices(&name) {
@@ -191,17 +203,13 @@ fn hide(text: &str, name: &str) -> String {
 fn untimed(line: &str) -> &str {
     line.get(8..).and_then(|l| l.strip_prefix(": ")).unwrap_or(line)
 }
-/// The lines of a tool that say what went wrong, or its last ones.
+/// The lines of a tool that say what went wrong, each once. The first and the last
+/// ones are enough here, since `ToolLog` has already written the whole output.
 fn reasons(output: &str) -> Vec<&str> {
     const HEAD: usize = 6;
     const TAIL: usize = 4;
-    let lines: Vec<&str> = output
-        .split(['\n', '\r'])
-        .map(str::trim)
-        .filter(|l| l.chars().any(char::is_alphanumeric))
-        .collect();
     let mut found: Vec<&str> = Vec::new();
-    for l in &lines {
+    for l in output.split(['\n', '\r']).map(str::trim) {
         let low = l.to_ascii_lowercase();
         let bad = ["error", "fail", "nak", "timeout", "timed out", "could not", "cannot", "unable", "denied"]
             .iter()
@@ -210,36 +218,23 @@ fn reasons(output: &str) -> Vec<&str> {
             found.push(l);
         }
     }
-    if found.is_empty() {
-        return lines[lines.len().saturating_sub(TAIL)..].to_vec();
-    }
     if found.len() > HEAD + TAIL {
         found.drain(HEAD..found.len() - TAIL);
     }
     found
 }
-/// Why a USB tool failed, in its own words.
-pub fn tool(name: &str, status: Option<std::process::ExitStatus>, output: &str) {
-    match status {
-        Some(s) => event(&format!("tool={name} exit={:?}", s.code())),
-        None => event(&format!("tool={name}")),
-    }
-    let lines = reasons(output);
-    if lines.is_empty() {
-        event("tool_output=empty");
-    }
-    for l in lines {
-        event(&format!("tool_output={}", scrub(l)));
+/// Why a USB tool failed, in its own words, to find it without the whole output.
+pub fn tool(output: &str) {
+    for l in reasons(output) {
+        event(&format!("tool_error={}", scrub(l)));
     }
 }
 /// The same for a tool that wrote to a file, which may be large.
-pub fn tool_file(name: &str, status: Option<std::process::ExitStatus>, log: &Path) {
+pub fn tool_file(log: &Path) {
     let mut bytes = Vec::new();
-    let read = File::open(log).and_then(|f| f.take(32 << 20).read_to_end(&mut bytes));
-    if let Err(e) = read {
-        event(&format!("tool_log={:?}", e.kind()));
+    if File::open(log).and_then(|f| f.take(32 << 20).read_to_end(&mut bytes)).is_ok() {
+        tool(&String::from_utf8_lossy(&bytes));
     }
-    tool(name, status, &String::from_utf8_lossy(&bytes));
 }
 
 fn failure(e: &(dyn std::error::Error + 'static)) {
@@ -295,11 +290,18 @@ pub fn finish(result: &Result<String>, cancelled: bool) -> bool {
     } else {
         event("result=success")
     }
-    TRACE.with(|s| {
-        s.borrow_mut()
-            .take()
-            .is_none_or(|t| !t.failed && t.file.sync_data().is_ok())
+    TRACE.with(|slot| slot.borrow_mut().take()).is_none_or(|log| {
+        log.lock().is_ok_and(|log| !log.failed && log.file.sync_data().is_ok())
     })
+}
+/// The log of `work`, which also gets its path to read it meanwhile.
+#[cfg(test)]
+pub fn logged(work: impl FnOnce(&Path)) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let path = open_in([dir.path().to_owned()]).unwrap();
+    work(&path);
+    assert!(finish(&Ok(String::new()), false));
+    fs::read_to_string(path).unwrap()
 }
 #[cfg(test)]
 mod tests {
@@ -323,36 +325,25 @@ mod tests {
         );
         assert!(!text.contains("SECRET") && !text.contains("Users"));
     }
-    fn logged(work: impl FnOnce()) -> String {
-        let d = tempfile::tempdir().unwrap();
-        let path = open_in([d.path().to_owned()]).unwrap();
-        work();
-        assert!(finish(&Ok(String::new()), false));
-        fs::read_to_string(path).unwrap()
-    }
     #[test]
     fn tool_errors_are_logged_without_identifiers() {
         let output = "Base Version: 19.05.20.21.02\r\n\
             Binary build date: May 20 2019 @ 13:59:17\r\n\
             22:13:35: DEBUG: User set ZLPAWAREHOST to 1\r\n\
             22:13:35: {ERROR: Could not open handle to '\\\\.\\COM5' (Last error 5)}\r\n\
-            22:13:35: ERROR: could not open 'C:\\Users\\Jane Roe\\Temp\\live.img' for HA1W23LT\r\n\
+            22:13:35: ERROR: could not open 'C:\\Users\\Jane Roe\\Temp\\live.img' for HA1ABC2D\r\n\
             22:13:36: {ERROR: Could not open handle to '\\\\.\\COM5' (Last error 5)}\r\n";
-        let text = logged(|| tool("fh_loader", None, output));
+        let text = logged(|_| tool(output));
         assert!(text.contains(r"Could not open handle to '\\.\COM5' (Last error 5)"), "{text}");
         assert!(text.contains("could not open '[path]' for [id]"), "{text}");
         assert_eq!(text.matches("COM5").count(), 1, "{text}");
-        for secret in ["Jane", "Roe", "HA1W23LT", "Binary build"] {
+        for secret in ["Jane", "Roe", "HA1ABC2D", "Binary build"] {
             assert!(!text.contains(secret), "{secret}: {text}");
         }
-        // Without an error line the last ones are kept.
-        let text = logged(|| tool("QSaharaServer", None, "one\n\ntwo\nthree\nfour\nfive\n-----\n"));
-        assert!(!text.contains("=one") && text.contains("=two") && text.contains("=five"));
-        assert!(!text.contains("---"));
-        assert!(logged(|| tool("QSaharaServer", None, "\n")).contains("tool_output=empty"));
+        assert!(!logged(|_| tool("one\n\ntwo\n")).contains("tool_error="));
         let many: String = (0..500).map(|i| format!("ERROR: line {i}\n")).collect();
-        let text = logged(|| tool("fh_loader", None, &many));
-        assert_eq!(text.matches("tool_output=").count(), 10);
+        let text = logged(|_| tool(&many));
+        assert_eq!(text.matches("tool_error=").count(), 10);
         assert!(text.contains("line 0\n") && text.contains("line 499\n"));
     }
     #[test]
@@ -383,6 +374,22 @@ mod tests {
             let text = fs::read_to_string(path).unwrap();
             assert!(text.contains(want) && !text.contains("Users"), "{text}");
         }
+    }
+    #[test]
+    fn a_helper_thread_writes_to_the_same_log() {
+        let text = logged(|_| {
+            let log = share();
+            thread::spawn(move || {
+                event("lost");
+                adopt(log);
+                event("from=helper");
+            })
+            .join()
+            .unwrap();
+            event("from=worker");
+        });
+        assert!(text.contains("from=helper") && text.contains("from=worker"), "{text}");
+        assert!(!text.contains("lost"));
     }
     #[test]
     fn separate_attempts_and_cancel() {

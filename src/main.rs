@@ -23,12 +23,14 @@ mod prepared;
 mod prewrite;
 mod presentation;
 mod sn;
+mod tool_log;
 mod transfer_watch;
 mod update;
 mod usb_location;
 mod usb_speed;
 use edl::ports;
 mod linear;
+mod live_child;
 mod releases;
 mod slot_mark;
 mod stock_kernel;
@@ -445,7 +447,9 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
     for xml in groups {
         if ctl.cancelled() { return Err("Cancelled".into()); }
         let log = root.join("simulation.log");
-        let mut child = cmd(root.join("tools/fh_loader.exe"))
+        let output = File::create(&log)?;
+        let mut command = cmd(root.join("tools/fh_loader.exe"));
+        command
             .current_dir(root)
             .args([
                 "--simulate",
@@ -458,12 +462,15 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
             .arg(format!("--sendxml={xml}"))
             .stdin(Stdio::null())
             .stderr(Stdio::null())
-            .stdout(File::create(&log)?)
-            .spawn()?;
+            .stdout(output);
+        let mut raw = tool_log::ToolLog::start(&command, &log);
+        let mut child = raw.spawned(command.spawn())?;
         let status = loop {
             if let Some(exit) = ctl.poll(&mut child)? {
+                raw.end(exit);
                 break exit;
             }
+            raw.pull();
             thread::sleep(Duration::from_millis(100));
         };
         let text = String::from_utf8_lossy(&fs::read(&log)?).into_owned();
@@ -478,7 +485,7 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
                 text.contains("COM PORT NOT OPENED"),
                 text.contains("{All Finished Successfully}")
             ));
-            diagnostics::tool("fh_loader", Some(status), &text);
+            diagnostics::tool(&text);
             return Err(format!("PC 파일 검사 실패 · {xml} 및 이미지 경로를 확인하세요. 기기에 전송하지 않았습니다.").into());
         }
     }

@@ -10,6 +10,11 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## New in v2.0.5: full output of the 9008 tools in the log
+
+- The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) is now kept in the diagnostic log, whether the transfer succeeds, fails, is cancelled or the tool cannot start.
+- Folder paths, serial numbers, and user and PC names are hidden. Error codes, ports and file names stay readable.
+
 ## New in v2.0.4: error details and easier updates
 
 - If a transfer tool fails, its error message is now kept in the diagnostic log. Paths, serial numbers and user names are hidden.

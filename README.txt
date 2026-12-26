@@ -1,4 +1,12 @@
-TB371FC Flash v2.0.4 / Windows x64
+TB371FC Flash v2.0.5 / Windows x64
+
+## v2.0.5 9008 원문 기록
+
+9008 전송 도구(QSaharaServer, fh_loader)가 출력한 원문이 모두 진단 로그에 남습니다. 성공, 실패, 취소, 도구가 시작하지 못한 경우를 모두 기록합니다.
+폴더 경로, 일련번호, 사용자와 PC 이름은 가립니다. 오류 코드, 포트, 파일 이름은 그대로 남습니다.
+
+The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) is now kept in the diagnostic log, whether the transfer succeeds, fails, is cancelled or the tool cannot start.
+Folder paths, serial numbers, and user and PC names are hidden. Error codes, ports and file names stay readable.
 
 ## v2.0.4 오류 기록과 업데이트 개선
 
@@ -123,7 +131,7 @@ Remove previous OTA patches only when an older ROM still appears after the new R
 
 USB 진단 로그 · v1.4.1
 
-파일 검증이나 EDL 설치를 시작하면 실행 폴더의 logs 폴더에 diagnostic-*.log가 생깁니다. 실행 폴더에 쓸 수 없으면 %LOCALAPPDATA%\TB371FC-Flash\logs, 이후 %TEMP%\TB371FC-Flash\logs 순서로 시도합니다. 작업 로그에서 ‘진단 로그’ 옆의 경로를 확인하세요. 중단 시 해당 시도의 진단 파일을 첨부하세요. 원본 시리얼, 전체 USB 식별자와 사용자 경로는 진단 파일에 기록하지 않습니다. 실제 쓰기 로그 flash-*.log는 기존 위치에 별도로 저장됩니다.
+파일 검증이나 EDL 설치를 시작하면 실행 폴더의 logs 폴더에 diagnostic-*.log가 생깁니다. 실행 폴더에 쓸 수 없으면 %LOCALAPPDATA%\TB371FC-Flash\logs, 이후 %TEMP%\TB371FC-Flash\logs 순서로 시도합니다. 작업 로그에서 ‘진단 로그’ 옆의 경로를 확인하세요. 2.0.5부터는 9008 전송 도구가 출력한 원문도 이 파일에 모두 남습니다. 중단 시 해당 시도의 진단 파일을 첨부하세요. 원본 시리얼, 전체 USB 식별자와 사용자 경로는 진단 파일에 기록하지 않습니다. 실제 쓰기 로그 flash-*.log는 기존 위치에 별도로 저장됩니다.
 
 Flash → 시스템 재설치 / 업데이트 EDL 플래싱 / 커널 설치
 실행 파일 옆에 profiles, tools, driver 폴더를 유지하세요. 새 패키지 등록 방법은 GITHUB-등록.md를 참고하세요.

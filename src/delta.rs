@@ -125,7 +125,8 @@ pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool, ctl: Option<&prewrit
     )?;
     let log = d.path().join("read.log");
     let out = File::create_new(&log)?;
-    let mut child = cmd(tools.join("fh_loader.exe"))
+    let mut command = cmd(tools.join("fh_loader.exe"));
+    command
         .current_dir(d.path())
         .arg(format!("--port={port}"))
         .args([
@@ -136,9 +137,10 @@ pub fn read(tools: &Path, port: &str, tx: &Tx, after: bool, ctl: Option<&prewrit
             "--search_path=.",
         ])
         .stdout(out.try_clone()?)
-        .stderr(out)
-        .spawn()?;
-    prewrite::wait_for_read(&mut child, ctl, &log, "EDL vbmeta_system read failed")?;
+        .stderr(out);
+    let mut raw = tool_log::ToolLog::start(&command, &log);
+    let mut child = raw.spawned(command.spawn())?;
+    prewrite::wait_for_read(&mut child, &mut raw, ctl, &log, "EDL vbmeta_system read failed")?;
     meta_hash(&d.path().join("live.img"))
 }
 pub fn verify_after(dir: &Path, digest: &str) -> Result<()> {

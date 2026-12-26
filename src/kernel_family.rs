@@ -85,7 +85,8 @@ pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx,
     )?;
     let log = dir.path().join("read.log");
     let out = File::create_new(&log)?;
-    let mut child = cmd(tools.join("fh_loader.exe"))
+    let mut command = cmd(tools.join("fh_loader.exe"));
+    command
         .current_dir(dir.path())
         .arg(format!("--port={port}"))
         .args([
@@ -96,9 +97,10 @@ pub(super) fn check(p: &Value, program: &str, tools: &Path, port: &str, tx: &Tx,
             "--search_path=.",
         ])
         .stdout(out.try_clone()?)
-        .stderr(out)
-        .spawn()?;
-    prewrite::wait_for_read(&mut child, ctl, &log, "EDL vbmeta_a read failed")?;
+        .stderr(out);
+    let mut raw = tool_log::ToolLog::start(&command, &log);
+    let mut child = raw.spawned(command.spawn())?;
+    prewrite::wait_for_read(&mut child, &mut raw, ctl, &log, "EDL vbmeta_a read failed")?;
     let mut live = Vec::new();
     File::open(dir.path().join("live.img"))?
         .take((SIZE + 1) as u64)

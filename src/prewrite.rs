@@ -1,6 +1,10 @@
 //! Per-job cancellation. Only a running pre-write operation accepts a stop.
 use super::*;
-use std::sync::{Arc, Mutex};
+use std::{
+    process::Child,
+    sync::{Arc, Mutex},
+};
+use tool_log::ToolLog;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -57,7 +61,7 @@ impl Control {
     }
     pub fn poll(
         &self,
-        child: &mut std::process::Child,
+        child: &mut dyn live_child::Tool,
     ) -> Result<Option<std::process::ExitStatus>> {
         if self.cancelled() {
             let _ = child.kill();
@@ -74,19 +78,35 @@ impl Control {
         }
     }
 }
+/// Wait for a tool that nobody may stop, and log what it prints.
+pub fn wait(child: &mut Child, raw: &mut ToolLog) -> io::Result<std::process::ExitStatus> {
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => raw.pull(),
+            Err(_) => break child.wait()?,
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    raw.end(status);
+    Ok(status)
+}
 /// Wait for a short read and make sure that the loader reported success.
 pub fn wait_for_read(
-    child: &mut std::process::Child,
+    child: &mut Child,
+    raw: &mut ToolLog,
     ctl: Option<&Control>,
     log: &Path,
     failed: &str,
 ) -> Result<()> {
     let status = match ctl {
-        None => child.wait()?,
+        None => wait(child, raw)?,
         Some(control) => loop {
             if let Some(status) = control.poll(child)? {
+                raw.end(status);
                 break status;
             }
+            raw.pull();
             thread::sleep(Duration::from_millis(100));
         },
     };
@@ -95,7 +115,7 @@ pub fn wait_for_read(
         || !report.contains("All Finished Successfully")
         || report.contains("{ERROR:")
     {
-        diagnostics::tool("fh_loader", Some(status), &report);
+        diagnostics::tool(&report);
         return Err(failed.into());
     }
     Ok(())
@@ -132,16 +152,22 @@ mod tests {
             (0, format!("{{ERROR: x}} {done}"), false),
         ] {
             fs::write(&log, &text).unwrap();
-            let mut child = ps().arg(format!("exit {code}")).spawn().unwrap();
-            let r = wait_for_read(&mut child, None, &log, "read failed");
-            assert_eq!(r.is_ok(), ok, "{code} {text}");
+            let seen = diagnostics::logged(|_| {
+                let mut raw = ToolLog::start(&ps(), &log);
+                let mut child = raw.spawned(ps().arg(format!("exit {code}")).spawn()).unwrap();
+                let r = wait_for_read(&mut child, &mut raw, None, &log, "read failed");
+                assert_eq!(r.is_ok(), ok, "{code} {text}");
+            });
+            assert!(seen.contains(&format!("exit={code} after=")), "{seen}");
+            assert!(text.is_empty() || seen.contains(&format!("[powershell] {text}\n")), "{seen}");
         }
         let c = Control::default();
         assert!(c
             .run(Phase::Read, || {
                 let mut child = ps().arg("Start-Sleep -Seconds 20").spawn()?;
                 assert!(c.cancel(Phase::Read));
-                assert!(wait_for_read(&mut child, Some(&c), &log, "").is_err());
+                let mut raw = ToolLog::start(&ps(), &log);
+                assert!(wait_for_read(&mut child, &mut raw, Some(&c), &log, "").is_err());
                 assert!(child.try_wait()?.is_some());
                 Ok(())
             })

@@ -267,9 +267,10 @@ impl Wire for Edl<'_> {
             ]);
         edl::recheck(self.target)?;
         let (sender, receiver) = mpsc::channel::<(f32, String)>();
-        let (ctl, path) = (self.ctl, log.clone());
+        let (ctl, path, trace) = (self.ctl, log.clone(), diagnostics::share());
         let result = thread::scope(|scope| {
             let job = scope.spawn(move || {
+                diagnostics::adopt(trace);
                 let done = if write {
                     transfer_watch::write(&mut command, &path, &sender)
                 } else {
@@ -284,11 +285,7 @@ impl Wire for Edl<'_> {
             job.join().unwrap_or_else(|_| Err("Loader thread".into()))
         });
         if let Err(e) = &result {
-            // The loader ran on another thread, which has no diagnostic log.
             diagnostics::event(&format!("tool_result={}", diagnostics::scrub(e)));
-            if !self.ctl.cancelled() {
-                diagnostics::tool_file("fh_loader", None, &log);
-            }
         }
         let result = result.map_err(|e| format!("{e}{}", complaint(&log)));
         for name in ["transfer.xml", "transfer.log", "port_trace.txt"] {

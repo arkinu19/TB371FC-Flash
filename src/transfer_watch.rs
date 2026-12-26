@@ -79,10 +79,8 @@ pub fn sahara(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
 fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
     let log = tempfile::NamedTempFile::new()?;
     let mut input = log.reopen()?;
-    let mut child = c
-        .stdout(log.as_file().try_clone()?)
-        .stderr(log.as_file().try_clone()?)
-        .spawn()?;
+    let mut raw = tool_log::ToolLog::start(c, log.path());
+    let mut child = raw.spawned(live_child::spawn(c, log.as_file()))?;
     let started = Instant::now();
     let mut notice = LOADER_NOTICE;
     let mut lines = Lines::default();
@@ -94,10 +92,11 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
             || message.contains("using sahara protocol failed");
     };
     loop {
-        if let Some(status) = ctl.poll(&mut child)? {
+        if let Some(status) = ctl.poll(child.as_mut())? {
+            raw.end(status);
             lines.read(&mut input, true, &mut inspect)?;
             if !status.success() || failure {
-                diagnostics::tool_file("QSaharaServer", Some(status), log.path());
+                diagnostics::tool_file(log.path());
                 return Err(format!("Firehose 로더 전송 실패 ({status})").into());
             }
             return Ok(());
@@ -115,6 +114,7 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
             notice += LOADER_NOTICE;
         }
         let _ = lines.read(&mut input, false, &mut inspect);
+        raw.pull();
         thread::sleep(POLL);
     }
 }
@@ -215,7 +215,8 @@ pub fn monitor_transfer(
     let output = File::create_new(log)?;
     // The reader needs its own file cursor so it cannot move the child's output cursor.
     let mut input = File::open(log)?;
-    let mut child = c.stdout(output.try_clone()?).stderr(output).spawn()?;
+    let mut raw = tool_log::ToolLog::start(c, log);
+    let mut child = raw.spawned(c.stdout(output.try_clone()?).stderr(output).spawn())?;
     let started = Instant::now();
     let mut lines = Lines::default();
     let mut state = WriteState::default();
@@ -231,8 +232,9 @@ pub fn monitor_transfer(
             state.line(line, elapsed, tx);
         });
         if let Some(status) = status {
+            raw.end(status);
             if !status.success() || state.failure || read.is_err() || !state.finished {
-                diagnostics::tool_file("fh_loader", Some(status), log);
+                diagnostics::tool_file(log);
             }
             if !status.success() || state.failure {
                 return Err(format!("쓰기 실패 ({status}) · {}", log.display()).into());
@@ -247,6 +249,7 @@ pub fn monitor_transfer(
             return Ok(());
         }
         state.check_stall(elapsed, tx);
+        raw.pull();
         thread::sleep(POLL);
     }
 }
@@ -289,6 +292,41 @@ mod tests {
             assert_eq!(write(ps().arg(line),&path,&tx).is_ok(),*ok,"case {i}");
             assert!(path.metadata().unwrap().len()>0);
         }
+    }
+
+    #[test]
+    fn the_log_holds_the_output_of_every_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let (tx, _) = mpsc::channel();
+        let ctl = prewrite::Control::default();
+        let text = diagnostics::logged(|_| {
+            sahara(ps().arg("'loader sent'"), &tx, &ctl).unwrap();
+            assert!(sahara(ps().arg("'before'; 'ERROR: bad'; 'after'; exit 1"), &tx, &ctl).is_err());
+            let done = "'12:34:56: INFO: one'; '12:34:56: INFO: {All Finished Successfully}'";
+            write(ps().arg(done), &temp.path().join("a.log"), &tx).unwrap();
+        });
+        for want in ["] loader sent", "] before", "] ERROR: bad", "] after", "] 12:34:56: INFO: one"] {
+            assert_eq!(text.matches(want).count(), 1, "{want}: {text}");
+        }
+        assert_eq!(text.matches("exit=0 after=").count(), 2, "{text}");
+        assert_eq!(text.matches("exit=1 after=").count(), 1, "{text}");
+        assert_eq!(text.matches("tool_error=ERROR: bad").count(), 1, "{text}");
+        let text = diagnostics::logged(|path| {
+            let (other, path) = (ctl.clone(), path.to_owned());
+            // The line can be read while the loader still runs. Only then is it stopped.
+            let stop = thread::spawn(move || {
+                for _ in 0..200 {
+                    if fs::read_to_string(&path).unwrap().contains("] waiting") {
+                        return other.cancel(prewrite::Phase::Loader);
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+                false
+            });
+            assert!(sahara(ps().arg("'waiting'; Start-Sleep 30"), &tx, &ctl).is_err());
+            assert!(stop.join().unwrap());
+        });
+        assert!(text.contains("stopped_by_flash after="), "{text}");
     }
 
     #[test]

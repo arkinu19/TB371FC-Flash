@@ -3,6 +3,7 @@
 //! then counts every start as a failed attempt and disables the slot after seven.
 use super::*;
 use force_layout::{crc32, u32_at, u64_at};
+use std::process::Stdio;
 
 const SECTOR: usize = 4096;
 const PRIMARY: u64 = 6;
@@ -252,7 +253,8 @@ fn apply(tools: &Path, target: &edl::Target, dir: &Path, tx: &Tx) -> Result<()> 
 
 pub fn reset(tools: &Path, target: &edl::Target, root: &Path) -> Result<()> {
     flash_session::before_transfer(target)?;
-    let output = cmd(tools.join("fh_loader.exe"))
+    let mut command = cmd(tools.join("fh_loader.exe"));
+    command
         .current_dir(root)
         .arg(format!(r"--port=\\.\{}", target.port))
         .args([
@@ -261,12 +263,23 @@ pub fn reset(tools: &Path, target: &edl::Target, root: &Path) -> Result<()> {
             "--zlpawarehost=1",
             "--reset",
         ])
-        .output()?;
-    if !output.status.success() {
-        let text = [output.stdout, output.stderr].concat();
-        diagnostics::event("tool_step=reset");
-        diagnostics::tool("fh_loader", Some(output.status), &String::from_utf8_lossy(&text));
-        return Err(format!("재부팅 명령 실패 ({})", output.status).into());
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Without a file for the output the tablet is restarted all the same.
+    let output = tempfile::NamedTempFile::new().ok();
+    if let Some(Ok(file)) = output.as_ref().map(|f| f.as_file().try_clone()) {
+        if let Ok(copy) = file.try_clone() {
+            command.stdout(file).stderr(copy);
+        }
+    }
+    let output = output.as_ref().map_or(Path::new("NUL"), |f| f.path());
+    let mut raw = tool_log::ToolLog::start(&command, output);
+    let mut child = raw.spawned(command.spawn())?;
+    let status = prewrite::wait(&mut child, &mut raw)?;
+    if !status.success() {
+        diagnostics::tool_file(output);
+        return Err(format!("재부팅 명령 실패 ({status})").into());
     }
     Ok(())
 }
