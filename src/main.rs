@@ -5,6 +5,7 @@ mod diagnostics;
 mod download;
 mod edl;
 mod flash_session;
+mod fresh_data;
 mod avb;
 mod force49;
 mod guard;
@@ -428,6 +429,7 @@ fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control
         guard::package(&firmware.join("image"))?;
         let work = workspace::Workspace::new(firmware)?;
         installed_tools(work.path())?;
+        fresh_data::prepare(p, &firmware.join("image"), work.path())?;
         if kind(p) == "edl_force49" {
             force_transfer::validate(p, &firmware.join("image"), ctl)?;
         }
@@ -441,8 +443,9 @@ fn check_loader(p: &Value, root: &Path, tx: &Tx, ctl: &prewrite::Control) -> Res
     use std::process::Stdio;
     note(tx, 0., "EDL 전환 전 XML 및 이미지 경로 검사 중");
     let names = kernel_edl::programs(p);
+    let names = fresh_data::names(&names, root);
     let groups: Vec<&str> = if package_category(p) == 0 {
-        vec![names.as_str()]
+        vec![&*names]
     } else {
         names.split(',').collect()
     };
@@ -571,7 +574,7 @@ fn flash(
         }
         let mut fh = cmd(tools.join("fh_loader.exe"));
         fh.current_dir(root)
-            .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &program));
+            .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &fresh_data::names(&program, root)));
         if kind(p) == "kernel_edl" {
             if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
                 return Err("Invalid kernel XML".into());
@@ -588,6 +591,7 @@ fn flash(
         }
         diagnostics::event("stage=guard");
         guard::programs(&img, &program)?;
+        fresh_data::check(p, &img, root)?;
         flash_session::before_transfer(&target)?;
         note(tx, 0.1, "파티션 쓰기 중 · USB 연결을 유지하세요.");
         let log = dir.join(format!(

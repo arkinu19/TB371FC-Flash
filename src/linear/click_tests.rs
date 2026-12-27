@@ -123,7 +123,7 @@ fn a_full_install_is_pressed_through_to_the_start() {
     h.rest();
     h.tap("@next_check");
     h.on(Step::Check);
-    let left = words::f(0, "@left", &["2"]);
+    let left = words::f(0, "@left", &["3"]);
     h.press(&format!("{} \u{b7} {left}", w(0, "@start")));
     assert!(STARTED.take().is_empty(), "started without the confirmations");
     h.tick_all();

@@ -10,6 +10,12 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## New in v2.0.7: storage size after a full installation, new warnings
+
+- Fixed storage that could show up smaller than it is (64GB, for example) after a full installation. The data area is now created again at the tablet's full size on the first start. Installations that keep your data are unchanged. This was tested on a PC only, not yet on a real tablet. If the size is still too small, do a factory reset in recovery.
+- The full backup screens now warn you to remove the device lock before backing up, and recommend a separate backup.
+- Before a full installation you must agree to a disclaimer that the tablet can be bricked.
+
 ## New in v2.0.6: 9008 output in the activity log
 
 - The whole output of the 9008 transfer tools (QSaharaServer and fh_loader) now also appears in the app's activity log and is included when you copy the log. In 2.0.5 it was only kept in the diagnostic log file.
@@ -49,7 +55,7 @@ Choose a compatible [signed kernel package](../kernel-edl/README.md). The instal
 
 - Choose a task on the first screen. The app then walks you through the download, the connection, the final checks and the installation. Pictures show how to connect in 9008 mode.
 - **Full device backup and restore** saves the entire storage to your PC as a sector-by-sector image, including the system, apps, settings and accounts. Empty space is left out, so the PC needs about the size of your user data plus 10-20 GiB, and at least 24 GiB free to start. Leftovers of deleted data can make it larger. On exFAT or FAT32 drives, or when you copy the folder elsewhere, it can take the full size (about 119 GiB for the 128 GB model).
-- **One UI backup → One UI reinstall → One UI restore was confirmed on a real tablet.** You may have to sign in to your Samsung or Google account again after a restore. Backing up and restoring ZUI should work in theory, but it has not been tried, so use it with care. Keep a separate copy of important files. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
+- **One UI backup → One UI reinstall → One UI restore was confirmed on a real tablet.** You may have to sign in to your Samsung or Google account again after a restore. If you back up while the device is locked, the lock may not open after a restore. Remove the device lock before you back up. There was a report that a restore after ZUI -> OneUI9 -> ZUI worked, but the lock could not be opened. For now, don't trust the backup of this tool. A separate backup is recommended. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
 - The backup folder contains your personal data, so keep it somewhere safe. Restoring never writes to device identity, security key, lock state, boot firmware or partition table areas.
 - Before a restore the app compares the serial number stored in the tablet with the backup, and stops if it differs or can't be read. If a package would write to areas with security keys or device identity, such as `persist`, the app stops before anything is written.
 - The 9008 driver button at the top shows whether the driver is installed and can install it. The USB speed of the connected tablet is shown as well.

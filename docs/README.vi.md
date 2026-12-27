@@ -10,6 +10,12 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## Mới trong v2.0.7: dung lượng sau khi cài đầy đủ và cảnh báo mới
+
+- Đã sửa lỗi dung lượng có thể hiển thị nhỏ hơn thực tế (ví dụ 64GB) sau khi cài đầy đủ. Ở lần khởi động đầu tiên, vùng dữ liệu được tạo lại theo toàn bộ dung lượng của máy. Các kiểu cài giữ dữ liệu không thay đổi. Mới chỉ thử trên PC, chưa xác nhận trên máy thật. Nếu dung lượng vẫn nhỏ, hãy khôi phục cài đặt gốc trong recovery.
+- Màn hình sao lưu toàn bộ máy có thêm cảnh báo gỡ khóa máy trước khi sao lưu và khuyên nên sao lưu riêng.
+- Trước khi cài đầy đủ, bạn phải đồng ý với tuyên bố miễn trừ trách nhiệm rằng máy có thể bị brick.
+
 ## Mới trong v2.0.6: hiển thị nội dung của công cụ 9008 trong nhật ký
 
 - Toàn bộ nội dung do các công cụ truyền dữ liệu 9008 (QSaharaServer và fh_loader) xuất ra giờ cũng hiện trong nhật ký của ứng dụng và có trong bản sao chép nhật ký. Ở 2.0.5, nội dung này chỉ được lưu trong tệp nhật ký chẩn đoán.
@@ -49,7 +55,7 @@ Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký 
 
 - Chọn việc cần làm ở màn hình đầu tiên. Ứng dụng sẽ lần lượt hướng dẫn tải tệp, kết nối, xác nhận và cài đặt. Cách kết nối 9008 được minh họa bằng hình.
 - **Sao lưu và khôi phục toàn bộ máy** lưu toàn bộ bộ nhớ vào PC dưới dạng ảnh theo từng sector, gồm hệ thống, ứng dụng, cài đặt và tài khoản. Phần trống không được lưu, nên PC cần khoảng dung lượng dữ liệu người dùng cộng 10–20 GiB và ít nhất 24 GiB trống khi bắt đầu. Dữ liệu đã xóa còn sót lại có thể làm bản sao lớn hơn. Trên ổ exFAT hoặc FAT32, hoặc khi chép thư mục sang nơi khác, bản sao có thể chiếm kích thước đầy đủ (khoảng 119 GiB với bản 128GB).
-- **Sao lưu One UI → cài lại One UI → khôi phục One UI đã được xác nhận trên máy thật.** Sau khi khôi phục có thể phải đăng nhập lại tài khoản Samsung hoặc Google. Về lý thuyết cũng sao lưu và khôi phục được ZUI, nhưng chưa được thử nên hãy thận trọng. Hãy chép riêng các tệp quan trọng. Chỉ khôi phục được vào đúng máy đã sao lưu. Nếu sau khi sao lưu bạn đã đặt lại máy, cập nhật hệ thống hoặc đổi trạng thái khóa bootloader, dữ liệu có thể không mở được và phải đặt lại máy.
+- **Sao lưu One UI → cài lại One UI → khôi phục One UI đã được xác nhận trên máy thật.** Sau khi khôi phục có thể phải đăng nhập lại tài khoản Samsung hoặc Google. Nếu sao lưu khi máy đang có khóa, sau khi khôi phục có thể không mở được khóa. Hãy gỡ khóa máy trước khi sao lưu. Có báo cáo rằng sau khi đi ZUI -> OneUI9 -> ZUI thì khôi phục được nhưng không mở được khóa. Hiện tại đừng tin cậy bản sao lưu của công cụ này. Nên sao lưu riêng. Chỉ khôi phục được vào đúng máy đã sao lưu. Nếu sau khi sao lưu bạn đã đặt lại máy, cập nhật hệ thống hoặc đổi trạng thái khóa bootloader, dữ liệu có thể không mở được và phải đặt lại máy.
 - Thư mục sao lưu chứa thông tin cá nhân, hãy cất ở nơi an toàn. Khi khôi phục, ứng dụng không ghi vào vùng thông tin riêng của máy, khóa bảo mật, trạng thái khóa, firmware khởi động và bảng phân vùng.
 - Trước khi khôi phục, ứng dụng so số sê-ri lưu trong máy với bản sao lưu và dừng nếu khác hoặc không đọc được. Nếu gói cài đặt định ghi vào vùng chứa khóa bảo mật hoặc thông tin riêng như `persist`, ứng dụng dừng trước khi ghi.
 - Nút trình điều khiển 9008 ở phía trên cho biết trình điều khiển đã được cài hay chưa và cho phép cài ngay. Tốc độ USB của máy đang kết nối cũng được hiển thị.

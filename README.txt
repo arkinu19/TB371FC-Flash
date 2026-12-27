@@ -1,4 +1,14 @@
-TB371FC Flash v2.0.6 / Windows x64
+TB371FC Flash v2.0.7 / Windows x64
+
+## v2.0.7 전체 설치 뒤 저장 공간, 경고 추가
+
+전체 설치를 한 뒤 저장 공간이 실제보다 작게(예: 64GB) 잡힐 수 있던 문제를 고쳤습니다. 첫 부팅 때 데이터 영역을 기기의 전체 용량으로 새로 만들게 합니다. 데이터를 유지하는 설치는 그대로입니다. PC에서만 시험했고 실제 태블릿에서는 아직 확인하지 않았습니다. 그래도 작게 잡히면 리커버리에서 공장 초기화를 하세요.
+전체 백업 화면에 기기 잠금을 해제하고 백업하라는 경고와 따로 백업하라는 권장을 넣었습니다.
+전체 설치 전에 기기가 벽돌이 될 수 있다는 면책 사항에 동의해야 시작할 수 있습니다.
+
+Fixed storage that could show up smaller than it is (64GB, for example) after a full installation. The data area is now created again at the tablet's full size on the first start. Installations that keep your data are unchanged. This was tested on a PC only, not yet on a real tablet. If the size is still too small, do a factory reset in recovery.
+The full backup screens now warn you to remove the device lock before backing up, and recommend a separate backup.
+Before a full installation you must agree to a disclaimer that the tablet can be bricked.
 
 ## v2.0.6 작업 로그 화면에 9008 원문 표시
 
@@ -62,7 +72,7 @@ Without an internet connection, only the R12 078 and R12.2 packages already on y
 
 첫 화면에서 할 일을 고르면 파일 받기, 태블릿 연결, 확인, 설치를 차례로 안내합니다. 9008 연결 방법은 그림으로 보여 줍니다.
 기기 전체 백업 · 복원을 추가했습니다. 시스템, 앱, 설정과 계정을 포함한 저장 공간 전체를 섹터 단위 이미지로 PC에 저장합니다. 빈 공간은 빼고 저장하므로 PC에는 사용자 데이터에 약 10~20 GiB를 더한 공간이 필요하고, 시작할 때 최소 24 GiB가 비어 있어야 합니다. 지운 데이터가 남아 있으면 더 커질 수 있습니다. exFAT나 FAT32 드라이브와 폴더를 다른 곳에 복사할 때는 전체 크기(128GB 모델 약 119 GiB)를 차지할 수 있습니다.
-One UI 백업 → One UI 재설치 → One UI 복원은 실제 태블릿에서 확인했습니다. 복원한 뒤 삼성 계정이나 구글 계정은 다시 로그인해야 할 수 있습니다. ZUI 백업과 복원도 이론상 가능하지만 아직 실험하지 않은 기능이므로 주의하세요. 중요한 자료는 따로 복사해 두세요. 백업한 바로 그 태블릿에만 되돌릴 수 있습니다. 백업 뒤에 공장 초기화, 시스템 업데이트 또는 부트로더 잠금 변경을 했다면 데이터가 열리지 않아 초기화해야 할 수 있습니다.
+One UI 백업 → One UI 재설치 → One UI 복원은 실제 태블릿에서 확인했습니다. 복원한 뒤 삼성 계정이나 구글 계정은 다시 로그인해야 할 수 있습니다. 기기가 잠긴 상태로 백업 후 복구 시 기기 잠금이 풀리지 않을 수 있으니 기기 잠금을 해제하고 백업하세요. ZUI -> OneUI9 -> ZUI 복귀 후 복원이 됐으나 잠금이 풀리지 않는다는 보고가 있었습니다. 현재 툴의 백업을 신뢰하지 마시고 따로 백업하시는 걸 권장드립니다. 백업한 바로 그 태블릿에만 되돌릴 수 있습니다. 백업 뒤에 공장 초기화, 시스템 업데이트 또는 부트로더 잠금 변경을 했다면 데이터가 열리지 않아 초기화해야 할 수 있습니다.
 백업 폴더에는 개인 정보가 그대로 들어 있으니 안전한 곳에 보관하세요. 복원은 기기 고유 정보, 보안 키, 잠금 상태, 부팅 펌웨어와 파티션 표에 쓰지 않습니다.
 복원 전에 태블릿 안의 일련번호가 백업과 같은지 확인하고, 다르거나 읽을 수 없으면 멈춥니다. 설치 패키지가 persist 같은 보안 키나 고유 정보 영역에 쓰려고 하면 태블릿에 쓰기 전에 멈춥니다.
 상단의 9008 드라이버 버튼으로 설치 여부를 확인하고 바로 설치할 수 있습니다. 연결된 태블릿의 USB 속도도 표시합니다.
@@ -71,7 +81,7 @@ GitHub와 PC 어디에도 파일이 없는 패키지는 목록에 표시하지 �
 
 Choose a task on the first screen. The app then walks you through the download, the connection, the final checks and the installation. Pictures show how to connect in 9008 mode.
 Full device backup and restore saves the entire storage to your PC as a sector-by-sector image, including the system, apps, settings and accounts. Empty space is left out, so the PC needs about the size of your user data plus 10-20 GiB, and at least 24 GiB free to start. Leftovers of deleted data can make it larger. On exFAT or FAT32 drives, or when you copy the folder elsewhere, it can take the full size (about 119 GiB for the 128 GB model).
-One UI backup, One UI reinstall and One UI restore were confirmed on a real tablet. You may have to sign in to your Samsung or Google account again after a restore. Backing up and restoring ZUI should work in theory, but it has not been tried, so use it with care. Keep a separate copy of important files. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
+One UI backup, One UI reinstall and One UI restore were confirmed on a real tablet. You may have to sign in to your Samsung or Google account again after a restore. If you back up while the device is locked, the lock may not open after a restore. Remove the device lock before you back up. There was a report that a restore after ZUI -> OneUI9 -> ZUI worked, but the lock could not be opened. For now, don't trust the backup of this tool. A separate backup is recommended. A backup can only be restored to the tablet it came from. If you factory reset the tablet, update the system or change the bootloader lock after the backup, the data may not open and a reset may be needed.
 The backup folder contains your personal data, so keep it somewhere safe. Restoring never writes to device identity, security key, lock state, boot firmware or partition table areas.
 Before a restore the app compares the serial number stored in the tablet with the backup, and stops if it differs or can't be read. If a package would write to areas with security keys or device identity, such as persist, the app stops before anything is written.
 The 9008 driver button at the top shows whether the driver is installed and can install it. The USB speed of the connected tablet is shown as well.

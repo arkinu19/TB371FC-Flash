@@ -38,7 +38,7 @@ impl App {
                 self.flow.end = None;
             }
             notice(ui, Tone::Good, "", w(lang, "@bk_proven"));
-            notice(ui, Tone::Warn, "", w(lang, "@bk_zui"));
+            self.backup_warning(ui, lang);
             let more = if restore { "@bk_restore_info" } else { "@bk_save_info" };
             notice(ui, Tone::Info, "", w(lang, more));
         });
@@ -172,7 +172,16 @@ impl App {
         if self.flow.restore {
             notice(ui, Tone::Bad, "", w(lang, "@bk_restore_info"));
         }
-        notice(ui, Tone::Warn, "", w(lang, "@bk_zui"));
+        self.backup_warning(ui, lang);
+    }
+
+    /// Reported by users: a restored lock may stay shut.
+    fn backup_warning(&self, ui: &mut Ui, lang: usize) {
+        if self.flow.restore {
+            return notice(ui, Tone::Warn, "", w(lang, "@bk_report"));
+        }
+        let rest = format!("{}\n{}", w(lang, "@bk_report"), w(lang, "@bk_trust"));
+        notice(ui, Tone::Bad, w(lang, "@bk_lock"), &rest);
     }
 
     pub(super) fn start_backup(&mut self, job: Job) {

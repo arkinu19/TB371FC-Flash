@@ -73,6 +73,12 @@ fn tags(text: &str) -> Option<Vec<Tag<'_>>> {
     Some(out)
 }
 
+/// One value of a single tag.
+pub fn value<'a>(tag: &'a str, key: &str) -> Option<&'a str> {
+    let (_, values) = tags(tag)?.pop()?;
+    values.into_iter().find(|v| v.0 == key).map(|v| v.1)
+}
+
 /// The protected area a list would write, or None when it leaves them alone.
 /// `size` gives the length of an image that the list does not state.
 fn touched(

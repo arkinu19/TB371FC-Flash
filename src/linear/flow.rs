@@ -462,6 +462,9 @@ impl App {
         if matches!(goal, Goal::Full | Goal::Stock | Goal::Boot) {
             keys.push("@ck_wipe");
         }
+        if matches!(goal, Goal::Full | Goal::Stock) {
+            keys.push("@ck_brick");
+        }
         keys
     }
     pub(super) fn base_mismatch(&self) -> bool {
