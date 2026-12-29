@@ -159,6 +159,15 @@ impl Plan {
                     }
                 } else if k == "kernel_edl" {
                     kernel_edl::preflight(id)?;
+                    if let Some(rom) = kernel_edl::recovery_rom(p) {
+                        let data = adb(&["-s", id, "shell", "cat", "/sdcard/OTA/current_version.json"])?;
+                        let installed: Value = serde_json::from_str(&data)?;
+                        if installed["version_code"] != p["edl_recovery"]["min_rom"]
+                            || installed["version_name"] != rom
+                        {
+                            return Err(format!("ROM mismatch · {rom}").into());
+                        }
+                    }
                 } else if k == "stock_kernel" {
                     let (checked, path) = stock_kernel::preflight(p, recovery)?;
                     if &checked != id || path != program {

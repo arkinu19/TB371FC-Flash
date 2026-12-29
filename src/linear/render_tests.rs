@@ -383,6 +383,18 @@ const SCENES: &[Scene] = &[
         a.flow.step = Step::Check;
         a.state = Some(state("TB371FC", "", ""));
     }),
+    ("24-check-recovery", |a| {
+        kernels(a, 3);
+        a.begin(Goal::Kernel);
+        let mut p = a.options(Goal::Kernel).remove(0);
+        p["edl_recovery"] = serde_json::json!({"rom": "R99.9"});
+        a.flow.ready.insert(file(&p).to_owned());
+        a.choose(p);
+        a.flow.step = Step::Check;
+        a.state = Some(state("", "", "COM5"));
+        a.flow.port = Some("COM5".into());
+        tick(a);
+    }),
     ("25-check-force", |a| {
         choose(a, Goal::Force);
         a.flow.step = Step::Check;

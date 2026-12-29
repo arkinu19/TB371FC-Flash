@@ -207,6 +207,7 @@ pub(super) fn file(p: &Value) -> &str {
 }
 pub(super) fn bases(p: &Value) -> Vec<&str> {
     let mut list: Vec<&str> = match kind(p) {
+        "kernel_edl" if kernel_edl::recovery_rom(p).is_some() => Vec::new(),
         "kernel_edl" => kernel_edl::available(p).collect(),
         "stock_kernel" => stock_kernel::bases(p),
         _ => Vec::new(),
@@ -372,10 +373,7 @@ impl App {
         if step == Step::Check && self.tablet() == Tablet::Ready {
             self.flow.checks.insert("@ck_one");
         }
-        if step == Step::Check
-            && self.flow.goal == Some(Goal::Kernel)
-            && self.tablet() == Tablet::Ready
-        {
+        if step == Step::Check && self.needs_base() && self.tablet() == Tablet::Ready {
             self.base_hint = Some(base_hint::Probe::start());
         }
     }
@@ -450,6 +448,9 @@ impl App {
         if goal == Goal::Update {
             keys.push("@ck_version");
         }
+        if self.recovery_rom().is_some() {
+            keys.push("@ck_rom");
+        }
         if goal != Goal::Force {
             keys.push("@ck_backup");
         }
@@ -466,6 +467,21 @@ impl App {
             keys.push("@ck_brick");
         }
         keys
+    }
+    pub(super) fn recovery_rom(&self) -> Option<&str> {
+        self.flow
+            .chosen
+            .as_ref()
+            .filter(|_| self.flow.goal == Some(Goal::Kernel))
+            .and_then(kernel_edl::recovery_rom)
+    }
+    pub(super) fn check_label(&self, key: &'static str, lang: usize) -> String {
+        if key == "@ck_rom" {
+            if let Some(rom) = self.recovery_rom() {
+                return words::f(lang, key, &[rom]);
+            }
+        }
+        w(lang, key).to_owned()
     }
     pub(super) fn base_mismatch(&self) -> bool {
         match (&self.flow.base, self.base_hint.as_ref().and_then(|h| h.value())) {
@@ -619,6 +635,7 @@ impl App {
             if self.worker.is_none() && tablet != Tablet::Edl(port.clone()) {
                 self.flow.port = None;
                 self.flow.checks.remove("@ck_one");
+                self.flow.checks.remove("@ck_rom");
             }
         }
         if self.flow.guide.is_some() || self.flow.step >= Step::Link {

@@ -10,6 +10,10 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## v2.0.8 · R14.1 · EDL
+
+For a TB371FC **already running R14.1 (v38)** that stopped booting after V3, open **Change the kernel** in Flash 2.0.8 or later. Choose NonRoot V9 #101 or KernelSU-Next V9 #102, verify the download and connect one tablet in Qualcomm 9008 mode. No Android boot or USB debugging approval is needed. Confirm the installed ROM and slot A yourself. Flash checks the underlying system and stops before writing if no signed chain matches. Do not select a full install or factory reset. PC checks only. Recovery on hardware is untested.
+
 ## New in v2.0.7: storage size after a full installation, new warnings
 
 - Fixed storage that could show up smaller than it is (64GB, for example) after a full installation. The data area is now created again at the tablet's full size on the first start. Installations that keep your data are unchanged. This was tested on a PC only, not yet on a real tablet. If the size is still too small, do a factory reset in recovery.

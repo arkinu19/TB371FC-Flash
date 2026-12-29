@@ -47,8 +47,8 @@ def sha_text(text):
     return re.fullmatch(r"[0-9a-f]{64}", text) is not None
 
 
-def targets(kmi, official):
-    check(len(kmi) <= 60000, "Kernel index exceeds the verification limit")
+def verified_rows(kmi, limit=60000):
+    check(len(kmi) <= limit, "Kernel index exceeds the verification limit")
     text, sig, tail = kmi.rsplit(b"\n", 2)
     check(not tail, "Missing final newline")
     key = serialization.load_der_public_key(base64.b64decode((HERE / "kernel-public.txt").read_bytes()))
@@ -64,6 +64,11 @@ def targets(kmi, official):
     prefix = "KOTA3|TB371FC|spinel|"
     check(head.startswith(prefix) and positive_uint(head[len(prefix):], 32) >= 2,
           "Wrong device or revision")
+    return rows
+
+
+def targets(kmi, official):
+    rows = verified_rows(kmi)
     result = {}
     sources = set()
     for row in rows:

@@ -433,7 +433,8 @@ fn loader_workspace(p: &Value, firmware: &Path, tx: &Tx, ctl: &prewrite::Control
         if kind(p) == "edl_force49" {
             force_transfer::validate(p, &firmware.join("image"), ctl)?;
         }
-        if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0 || kind(p) == "edl_force49" {
+        if p["_local_test"] == true || p["_kota"] == true || package_category(p) == 0
+            || kind(p) == "edl_force49" || kernel_edl::recovery_rom(p).is_some() {
             check_loader(p, work.path(), tx, ctl)?;
         }
         Ok(work)
@@ -509,8 +510,10 @@ fn flash(
     if matches!(kind(p), "kernel_edl" | "stock_kernel") {
         diagnostics::event("stage=destination_base");
         let xml = flash_session::destination(p, recovery)?;
-        diagnostics::event(&format!("destination_xml={xml}"));
-        note(tx, 0., format!("EDL · {xml}"));
+        if !xml.is_empty() {
+            diagnostics::event(&format!("destination_xml={xml}"));
+            note(tx, 0., format!("EDL · {xml}"));
+        }
     }
     diagnostics::event("stage=initial_usb_check");
     let session = flash_session::Plan::capture(kind(p))?;
@@ -572,20 +575,24 @@ fn flash(
             program = delta::select(&img, &base)?;
             note(tx, 0.09, format!("EDL · {program}"));
         }
-        let mut fh = cmd(tools.join("fh_loader.exe"));
-        fh.current_dir(root)
-            .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &fresh_data::names(&program, root)));
         if kind(p) == "kernel_edl" {
-            if !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
-                return Err("Invalid kernel XML".into());
-            }
             diagnostics::event("stage=verify_kernel");
             kernel_edl::verify_images(p, &img)?;
             flash_session::before_transfer(&target)?;
-            dl.prewrite.run(prewrite::Phase::Read, || {
-                kernel_family::check(p, &program, &tools, &port, tx, Some(&dl.prewrite))
+            program = dl.prewrite.run(prewrite::Phase::Read, || {
+                kernel_family::check(p, &program, &img, &tools, &port, tx, Some(&dl.prewrite))
             })?;
+            if program.is_empty() || !kernel_edl::programs(p).split(',').any(|xml| xml == program) {
+                return Err("Invalid kernel XML".into());
+            }
+            if kernel_edl::recovery_rom(p).is_some() {
+                diagnostics::event(&format!("destination_xml={program}"));
+                note(tx, 0.09, format!("EDL · {program}"));
+            }
         }
+        let mut fh = cmd(tools.join("fh_loader.exe"));
+        fh.current_dir(root)
+            .args(firehose_args(p, &port, Path::new(IMAGE_PATH), &fresh_data::names(&program, root)));
         if temporary.is_none() && !prepared::valid(p, &firmware) {
             return Err(CHANGED_FILES.into());
         }
@@ -1459,7 +1466,7 @@ fn main() -> Result<()> {
                 diagnostics::event("stage=verify_kernel");
                 kernel_edl::verify_images(p, &image)?;
             }
-            if package_category(p) == 0 || kind(p) == "edl_force49" {
+            if package_category(p) == 0 || kind(p) == "edl_force49" || kernel_edl::recovery_rom(p).is_some() {
                 loader_workspace(p, &root, &tx, &Default::default())?;
             }
             checked.push(serde_json::json!({"file":p["file"],"category":package_category(p),"programs":kernel_edl::programs(p)}));

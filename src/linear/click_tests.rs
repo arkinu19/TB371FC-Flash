@@ -95,7 +95,8 @@ impl Hand {
     fn tick_all(&mut self) {
         for key in self.app.check_keys() {
             if !self.app.flow.checks.contains(key) {
-                self.tap(key);
+                let label = self.app.check_label(key, 0);
+                self.press(&label);
                 assert!(self.app.flow.checks.contains(key), "{key}");
             }
         }
@@ -320,6 +321,80 @@ fn kernels_are_listed_by_kind_and_version() {
     // A hidden choice would be installed unseen, so changing the tab drops it.
     h.press(presentation::FAMILIES[0]);
     assert!(h.app.flow.chosen.is_none() && !h.app.passed(Step::Pick));
+}
+#[test]
+fn a_recovery_kernel_uses_rom_check_and_skips_manual_base() {
+    let mut h = Hand::new();
+    super::render_tests::kernels(&mut h.app, 3);
+    let item = h.app.items.iter_mut()
+        .find(|p| p["variant"] == "nonroot" && p["display_version"] == 3).unwrap();
+    item["edl_recovery"] = serde_json::json!({"rom":"R99.9"});
+    let first = item.clone();
+    let other = h
+        .app
+        .options(Goal::Kernel)
+        .into_iter()
+        .find(|p| p != &first)
+        .unwrap();
+
+    assert!(bases(&first).is_empty());
+
+    h.tap("@kernel");
+    h.press(presentation::FAMILIES[presentation::is_ksu(&first) as usize]);
+    assert!(h.words.iter().any(|(s, _)| s.contains("R99.9")));
+    h.app.flow.ready.insert(file(&first).to_owned());
+    h.press(&presentation::version_title(&first, 0));
+    assert_eq!(h.app.flow.chosen.as_ref(), Some(&first));
+    assert!(h.app.flow.base.is_none() && !h.app.needs_base());
+
+    h.tap("@next_file");
+    h.on(Step::File);
+    h.tap("@next_link");
+    h.on(Step::Link);
+    h.app.state = Some(state("", "", "COM5"));
+    h.rest();
+    h.tap("@next_check");
+    h.on(Step::Check);
+
+    assert!(!h.sees("@base_q"));
+    let auto_note = words::f(0, "@c_rom_auto", &["R99.9"]);
+    assert!(h.words.iter().any(|(s, _)| s == &auto_note));
+    assert_eq!(
+        h.app.check_keys(),
+        ["@ck_one", "@ck_slot", "@ck_rom", "@ck_backup"]
+    );
+    for key in ["@ck_one", "@ck_slot", "@ck_backup"] {
+        h.tap(key);
+    }
+    assert_eq!(h.app.remaining(), 1);
+    assert!(!h.app.can_start());
+    let left = words::f(0, "@left", &["1"]);
+    h.press(&format!("{} \u{b7} {left}", w(0, "@start")));
+    assert!(STARTED.take().is_empty(), "started without the ROM confirmation");
+
+    let rom_check = h.app.check_label("@ck_rom", 0);
+    h.press(&rom_check);
+    assert!(h.app.can_start());
+    h.tap("@start");
+    assert_eq!(STARTED.take(), ["1"]);
+    assert!(h.app.kernel_base.is_none() && h.app.ack);
+
+    // Changing the selected package or EDL port clears the confirmation.
+    h.app.choose(other);
+    assert!(h.app.flow.checks.is_empty() && !h.app.ack);
+    h.app.choose(first);
+    h.app.go(Step::Check);
+    h.rest();
+    h.tick_all();
+    assert!(h.app.can_start());
+    h.app.state = Some(state("", "", "COM9"));
+    h.rest();
+    assert!(
+        h.app.flow.port.is_none()
+            && !h.app.flow.checks.contains("@ck_one")
+            && !h.app.flow.checks.contains("@ck_rom")
+            && !h.app.can_start()
+    );
 }
 #[test]
 fn the_driver_button_installs_only_what_is_missing() {

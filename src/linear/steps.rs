@@ -321,6 +321,7 @@ impl App {
             self.catalog_page = 0;
             // What is chosen is always on the open tab.
             if self.flow.chosen.take().is_some() {
+                self.flow.base = None;
                 self.clear_consent();
             }
             ui.ctx().request_repaint();
@@ -366,6 +367,9 @@ impl App {
             ui.columns(2, |sides| {
                 for (ui, p) in sides.iter_mut().zip(pair) {
                     let mut about = Vec::new();
+                    if let Some(rom) = kernel_edl::recovery_rom(p) {
+                        about.push(rom.to_owned());
+                    }
                     if let Some(n) = kernel_edl::display_build(p) {
                         about.push(format!("#{n}"));
                     }
@@ -818,13 +822,16 @@ impl App {
             }
             if self.needs_base() {
                 self.base_question(ui, lang);
+            } else if let Some(rom) = self.recovery_rom() {
+                notice(ui, Tone::Info, "", &f(lang, "@c_rom_auto", &[rom]));
             }
             if goal == Goal::Backup {
                 self.backup_terms(ui, lang);
             }
             for key in self.check_keys() {
                 let mut on = self.flow.checks.contains(key);
-                if check(ui, &mut on, w(lang, key)) {
+                let label = self.check_label(key, lang);
+                if check(ui, &mut on, &label) {
                     if on {
                         self.flow.checks.insert(key);
                     } else {

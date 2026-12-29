@@ -1,4 +1,31 @@
-# TB371FC Flash v2.0.7 등록 안내
+# TB371FC Flash v2.0.8 등록 안내
+
+## ROM 조건이 있는 커널의 9008 복구
+
+Flash 2.0.8부터 앱을 새로 빌드하지 않고 GitHub 정식 릴리스로 등록할 수 있습니다. KOTA3 서명 목록에서 최소 ROM 값이 있는 항목은 커널 OTA만으로는 9008 복구용으로 표시되지 않습니다. 최소 ROM을 0으로 변경하지 마세요. 검증한 시스템 조합을 지정해 별도 EDL 패키지를 만드세요.
+
+1. 공식 KOTA 파일을 `kota` 폴더에 모읍니다. 원래 서명된 13열 `kernel_manifest.kmi`와 대상 시스템별 AVB 검증 결과가 필요합니다.
+2. 아래 예시처럼 `plan.json`을 작성합니다. `chains`는 설치 기반별로 대상 커널의 vbmeta와 **기존 시스템의 vbmeta_system**을 조합한 부팅 지문입니다. 부팅 이미지 SHA-256과 다릅니다. 서명 목록에 같은 빌드·이미지·정책으로 등록된 별칭 행이어야 합니다. `targets`에 각 종류를 하나씩 추가할 수 있습니다.
+
+```json
+{
+  "rom": "R14.1",
+  "display_version": 9,
+  "targets": [
+    {
+      "variant": "nonroot",
+      "build": 101,
+      "chains": {
+        "r93": "0aca824fb3caec5010d4e0a90819b5854e131039428c5331167fde39750701b1",
+        "r113": "224a9cd325b6b9586c03073f80c77771d8d1fc09ab7b4a32ee392383b2876973"
+      }
+    }
+  ]
+}
+```
+
+3. `python -B kernel-edl/recovery.py kota kernel_manifest.kmi plan.json release-kernel`을 실행하세요. Python 3.10 이상과 cryptography가 필요합니다. JSON의 `edl_recovery.min_rom`은 서명 목록에서 읽습니다. 표시할 ROM 이름과 실제 OTA 버전 코드가 같은 릴리스인지 확인하세요.
+4. 아래 검증과 게시 절차를 따르세요. Flash는 설치 시 9008에서 실제 vbmeta_a의 기반과 vbmeta_system_a를 대조합니다. 하나의 서명된 조합만 일치해야 기록합니다. Android 연결 시에는 현재 OTA 정보도 대조합니다. 9008 직결 시에는 사용자가 설치했던 ROM과 A 슬롯을 확인해야 합니다.
 
 ## 강제 업데이트
 

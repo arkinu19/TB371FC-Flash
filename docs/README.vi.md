@@ -10,6 +10,10 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## v2.0.8 · R14.1 · EDL
+
+Nếu TB371FC đã cài R14.1 và không khởi động được sau khi cài V3, hãy mở “Đổi kernel” trong Flash 2.0.8, chọn NonRoot V9 #101 hoặc KernelSU-Next V9 #102 và chỉ kết nối một máy ở chế độ 9008. Không cần khởi động Android hay cấp quyền gỡ lỗi USB. Hãy tự xác nhận phiên bản R14.1 và khe A vì 9008 không đọc được phiên bản OTA. Flash sẽ dừng trước khi ghi nếu nền hệ thống không khớp. Không cần đặt lại máy. Đã kiểm tra trên PC, chưa thử khôi phục trên thiết bị thật.
+
 ## Mới trong v2.0.7: dung lượng sau khi cài đầy đủ và cảnh báo mới
 
 - Đã sửa lỗi dung lượng có thể hiển thị nhỏ hơn thực tế (ví dụ 64GB) sau khi cài đầy đủ. Ở lần khởi động đầu tiên, vùng dữ liệu được tạo lại theo toàn bộ dung lượng của máy. Các kiểu cài giữ dữ liệu không thay đổi. Mới chỉ thử trên PC, chưa xác nhận trên máy thật. Nếu dung lượng vẫn nhỏ, hãy khôi phục cài đặt gốc trong recovery.

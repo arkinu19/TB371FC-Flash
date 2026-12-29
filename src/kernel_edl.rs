@@ -32,10 +32,54 @@ fn positive(s: &str, max: u32) -> bool {
         && s.parse::<u32>().is_ok_and(|n| n <= max)
 }
 fn installable(r: &[&str]) -> bool {
-    // Manual 9008 cannot prove a minimum ROM or confirm a test kernel.
+    // A plain KOTA feed has no recovery declaration or approved child chains.
     matches!(r.len(), 9 | 12 | 13)
         && r[7] != "-"
         && (r.len() == 9 || (matches!(r[9], "recommended" | "normal") && r[10] == "0"))
+}
+
+/// Only an explicit EDL release can opt in to recovery on an OTA overlay.
+/// Boot metadata identifies the underlying ROM, not the overlay in userdata.
+pub fn recovery_rom(p: &Value) -> Option<&str> {
+    (kind(p) == "kernel_edl").then(|| p["edl_recovery"]["rom"].as_str()).flatten()
+}
+
+pub(super) fn permitted(p: &Value, r: &[&str]) -> bool {
+    let Some(rec) = p.get("edl_recovery") else { return installable(r) };
+    r.len() == 13 && r[7] != "-" && matches!(r[9], "recommended" | "normal")
+        && positive(r[10], 999999999)
+        && rec["min_rom"].as_u64() == r[10].parse::<u64>().ok()
+        && rec["chains"].get(r[0]).is_some()
+        && p["variant"] == r[1] && p["build"].as_u64() == r[2].parse::<u64>().ok()
+        && p["kota_sha256"] == r[7]
+}
+
+fn validate_recovery(p: &Value, index: &str) -> Result<()> {
+    let Some(rec) = p.get("edl_recovery") else { return Ok(()) };
+    let rom = recovery_rom(p).ok_or("Missing recovery ROM")?;
+    let chains = rec["chains"].as_object().ok_or("Missing recovery chains")?;
+    if p["_kota"] == true || p["_local_test"] == true || chains.is_empty() || chains.len() > 32
+        || rom.len() > 20 || !rom.strip_prefix('R').is_some_and(|s| {
+            s.split('.').all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+        })
+    {
+        return Err("Invalid recovery scope".into());
+    }
+    let rows: Vec<Vec<_>> = index.lines().rev().skip(1)
+        .map(|line| line.split('|').collect()).collect();
+    for (base, digest) in chains {
+        let mut candidates = rows.iter().filter(|r| permitted(p, r) && r[0] == base);
+        let target = candidates.next().ok_or("Unsigned recovery destination")?;
+        // The alias binds the exact same signed image pair to another system
+        // image. An arbitrary hash supplied by a release is never sufficient.
+        if candidates.next().is_some() || !rows.iter().any(|r| {
+            r.len() == 13 && r[7] == "-" && digest == r[4]
+                && r[..4] == target[..4] && r[5..7] == target[5..7] && r[9..] == target[9..]
+        }) {
+            return Err("Missing signed recovery chain".into());
+        }
+    }
+    Ok(())
 }
 fn validate_index(index: &str) -> Result<()> {
     use std::collections::HashMap;
@@ -130,6 +174,7 @@ pub fn attach_index(items: &mut [Value], index: &str) -> Result<()> {
     validate_index(index)?;
     for item in items.iter_mut().filter(|p| kind(p) == "kernel_edl") {
         item["kernel_index"] = index.into();
+        validate_recovery(item, index)?;
         if available(item).next().is_none() {
             return Err("No signed target for this kernel package".into());
         }
@@ -171,7 +216,10 @@ fn rows(p: &Value) -> impl Iterator<Item = [&str; 9]> {
             .lines()
             .nth(1)
             .is_some_and(|l| l.split('|').count() == 13);
-    allowed_rows(index).filter(move |_| scoped)
+    index.lines().skip(1).filter_map(move |line| {
+        let row: Vec<_> = line.split('|').collect();
+        (scoped && permitted(p, &row)).then(|| row[..9].try_into().unwrap())
+    })
 }
 
 fn matches_target(p: &Value, r: &[&str; 9]) -> bool {
@@ -297,6 +345,7 @@ pub fn extract_kota(p: &Value, z: &mut zip::ZipArchive<File>, image: &Path) -> R
 // a verified image across installation bases.
 pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
     validate_index(p["kernel_index"].as_str().ok_or("Missing KOTA catalog")?)?;
+    validate_recovery(p, p["kernel_index"].as_str().unwrap())?;
     if available(p).next().is_none() {
         return Err("No eligible signed kernel target".into());
     }
@@ -344,6 +393,11 @@ pub fn verify_images(p: &Value, image: &Path) -> Result<()> {
 // Route exclusively by the signed destination package. The installed boot
 // images and previous test packages are not inputs to this decision.
 pub fn select_program(p: &Value, choice: Option<&str>) -> Result<String> {
+    if recovery_rom(p).is_some() {
+        if choice.is_some() { return Err("Recovery requires automatic base detection".into()); }
+        // No XML is eligible for transfer until both live AVB reads succeed.
+        return Ok(String::new());
+    }
     let mut bases = available(p);
     let first = bases.next().ok_or("No signed kernel target")?;
     let base = match choice {
