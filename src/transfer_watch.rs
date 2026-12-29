@@ -1,9 +1,15 @@
 use super::*;
 use std::time::Instant;
 
+#[cfg(test)]
+mod pipe_tests;
+
 const POLL: Duration = Duration::from_millis(200);
 const STALL: Duration = Duration::from_secs(60);
 const LOADER_NOTICE: Duration = Duration::from_secs(15);
+const HELLO_LIMIT: Duration = Duration::from_secs(30);
+const RESET_LIMIT: Duration = Duration::from_secs(20);
+const LOADER_LIMIT: Duration = Duration::from_secs(120);
 const WRITE_NOTICE: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
@@ -72,6 +78,24 @@ fn host_error(body: &str) -> bool {
     .any(|prefix| body.starts_with(prefix))
 }
 
+// QSaharaServer prints the first eight bytes as two little-endian integers.
+// An XML prefix is enough to rule out a Sahara HELLO, not to trust the loader.
+fn xml_reply(line: &str) -> bool {
+    if line.starts_with("<?xml") || line.starts_with("<data>") {
+        return true;
+    }
+    let Some((cmd, size)) = line.split_once("header indicates command ")
+        .and_then(|(_, header)| header.split_once(" and packet length ")) else {
+        return false;
+    };
+    let (Ok(cmd), Some(size)) = (cmd.parse::<u32>(),
+        size.split_whitespace().next().and_then(|s| s.parse::<u32>().ok())) else {
+        return false;
+    };
+    let (a, b) = (cmd.to_le_bytes(), size.to_le_bytes());
+    (a == *b"<?xm" && b[0] == b'l') || (a == *b"<dat" && b[0] == b'a')
+}
+
 /// What QSaharaServer said about a try that failed.
 #[derive(Default)]
 struct Refused {
@@ -81,13 +105,27 @@ struct Refused {
     heard: bool,
     /// The wait ended without one byte.
     empty: bool,
+    xml: bool,
+    port_error: bool,
+    failure: bool,
     error: String,
 }
 impl Refused {
     /// Reads the lines that "-v 1" prints.
     fn line(&mut self, body: &str) {
         self.waited |= body.contains("sahara_wait_hello");
-        self.heard |= body.contains("received <--") || body.contains("requested id");
+        // QSaharaServer also prints an all-zero header after receiving zero bytes.
+        let bytes_read = body.split_once(" bytes, header indicates command ")
+            .and_then(|(prefix, _)| prefix.split_whitespace().last())
+            .and_then(|s| s.parse::<usize>().ok());
+        self.xml |= bytes_read != Some(0) && xml_reply(body);
+        self.heard |= self.xml || body.contains("received <--") || body.contains("requested id")
+            || bytes_read.is_some_and(|n| n > 0)
+            || body.split_once("received ").and_then(|(_, words)| words.split_whitespace().next())
+                .and_then(|s| s.parse::<usize>().ok()).is_some_and(|n| n > 0);
+        self.failure |= host_error(body) || body.contains("sahara protocol error")
+            || body.contains("using sahara protocol failed");
+        self.port_error |= body.contains("error occurred while reading from com port");
         self.empty |= body.contains("unable to read packet header. only read 0 bytes");
     }
     /// Only then is it certain that no part of the loader was sent.
@@ -96,11 +134,14 @@ impl Refused {
     }
     /// The connection broke before the tablet said anything.
     fn cut(&self) -> bool {
-        self.waited && !self.empty && !self.heard
+        self.waited && self.port_error && !self.empty && !self.heard
     }
 }
 
 const RESET: &str = "태블릿이 응답하지 않습니다 · 9008 상태를 초기화하고 한 번 더 시도합니다.";
+const XML_ACTIVE: &str = "Firehose XML 응답이 감지되어 전송을 중단했습니다. 전원 버튼을 길게 눌러 9008에서 나온 뒤 다시 진입하세요.";
+const LOADER_TIMEOUT: &str = "9008 로더 전송 시간이 초과되었습니다. 전원 버튼을 길게 눌러 9008에서 나온 뒤 다시 진입하세요.";
+const RESET_TIMEOUT: &str = "9008 초기화 응답 시간이 초과되었습니다. 전원 버튼을 길게 눌러 9008에서 나온 뒤 다시 진입하세요.";
 const BACK: &str = "초기화 후 9008 연결이 바뀌었습니다 · 태블릿을 다시 찾는 중입니다.";
 const SILENT: &str = "9008 상태를 초기화해도 태블릿이 응답하지 않습니다. 전원 버튼을 길게 눌러 9008에서 나온 뒤 다시 연결하세요.";
 
@@ -152,29 +193,33 @@ fn send_loader(
         return Ok(target);
     };
     if !first.silent() {
+        ready(&target)?;
         return Err(first.error.into());
     }
+    ready(&target)?;
     diagnostics::event("sahara_retry=reset");
     note(tx, 0.05, RESET);
-    ready(&target)?;
     let Some(second) = run_loader(&mut command(&target, true), tx, ctl)? else {
         return Ok(target);
     };
-    if second.silent() {
-        return Err(SILENT.into());
-    }
     if !second.cut() {
+        ready(&target)?;
+        if second.silent() {
+            return Err(SILENT.into());
+        }
         return Err(second.error.into());
     }
     // The reset made the tablet connect anew. That needs no second reset.
     diagnostics::event("sahara_retry=reconnected");
     note(tx, 0.05, BACK);
-    let target = again(&target)?.ok_or(SILENT)?;
+    let target = again(&target)?.ok_or(edl::LINK_LOST)?;
     ready(&target)?;
     match run_loader(&mut command(&target, false), tx, ctl)? {
         None => Ok(target),
-        Some(third) if third.silent() => Err(SILENT.into()),
-        Some(third) => Err(third.error.into()),
+        Some(third) => {
+            ready(&target)?;
+            if third.silent() { Err(SILENT.into()) } else { Err(third.error.into()) }
+        }
     }
 }
 
@@ -187,6 +232,15 @@ pub fn sahara(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<()> {
 
 /// None when the loader was sent.
 fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<Option<Refused>> {
+    let reset = c.get_args().any(|arg| arg == "-k");
+    let first = if reset { RESET_LIMIT } else { HELLO_LIMIT };
+    run_loader_bounded(c, tx, ctl, first, LOADER_LIMIT, reset)
+}
+
+fn run_loader_bounded(
+    c: &mut Command, tx: &Tx, ctl: &prewrite::Control,
+    first: Duration, total: Duration, reset: bool,
+) -> Result<Option<Refused>> {
     let log = tempfile::NamedTempFile::new()?;
     let mut input = log.reopen()?;
     let mut raw = tool_log::ToolLog::start(c, log.path());
@@ -194,27 +248,55 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<Optio
     let started = Instant::now();
     let mut notice = LOADER_NOTICE;
     let mut lines = Lines::default();
-    let mut failure = false;
     let mut refused = Refused::default();
-    let mut inspect = |line: &str| {
-        let message = body(line);
-        refused.line(&message);
-        failure |= host_error(&message)
-            || message.contains("sahara protocol error")
-            || message.contains("using sahara protocol failed");
-    };
     loop {
-        if let Some(status) = ctl.poll(child.as_mut())? {
+        let status = ctl.poll(child.as_mut())?;
+        let elapsed = started.elapsed();
+        if status.is_none() {
+            let _ = lines.read(&mut input, false, |s| refused.line(&body(s)));
+            raw.pull();
+        }
+        let expired = elapsed >= total || (!refused.heard && elapsed >= first);
+        if status.is_some() || refused.xml || expired {
+            let stopped = status.is_none();
+            let status = if let Some(exit) = status {
+                exit
+            } else {
+                // Only the pre-write Sahara helper is subject to this deadline.
+                let _ = child.kill();
+                let until = Instant::now() + Duration::from_secs(2);
+                loop {
+                    if let Some(exit) = child.try_wait()? { break exit; }
+                    if Instant::now() >= until {
+                        diagnostics::event("sahara_stop=unconfirmed");
+                        return Err(LOADER_TIMEOUT.into());
+                    }
+                    thread::sleep(Duration::from_millis(25));
+                }
+            };
             raw.end(status);
-            lines.read(&mut input, true, &mut inspect)?;
-            if !status.success() || failure {
+            lines.read(&mut input, true, |s| refused.line(&body(s)))?;
+            if refused.xml {
+                diagnostics::event("sahara_response=firehose_xml");
+                diagnostics::tool_file(log.path());
+                return Err(XML_ACTIVE.into());
+            }
+            if stopped {
+                let resetting = reset && !refused.heard;
+                diagnostics::event(if resetting { "sahara_timeout=reset" }
+                    else if refused.heard { "sahara_timeout=loader" } else { "sahara_timeout=hello" });
+                diagnostics::tool_file(log.path());
+                // A forced stop never qualifies for an automatic retry.
+                let why = if resetting { RESET_TIMEOUT } else { LOADER_TIMEOUT };
+                return Ok(Some(Refused { error: why.into(), ..Default::default() }));
+            }
+            if !status.success() || refused.failure || refused.empty || refused.port_error {
                 diagnostics::tool_file(log.path());
                 refused.error = format!("Firehose 로더 전송 실패 ({status})");
                 return Ok(Some(refused));
             }
             return Ok(None);
         }
-        let elapsed = started.elapsed();
         if elapsed >= notice {
             note(
                 tx,
@@ -226,8 +308,6 @@ fn run_loader(c: &mut Command, tx: &Tx, ctl: &prewrite::Control) -> Result<Optio
             );
             notice += LOADER_NOTICE;
         }
-        let _ = lines.read(&mut input, false, &mut inspect);
-        raw.pull();
         thread::sleep(POLL);
     }
 }
@@ -409,11 +489,54 @@ mod tests {
 
     // What the real tool prints, here printed by PowerShell.
     const WAIT: &str = "'12:00:00: EVENT: STATE <-- SAHARA_WAIT_HELLO';";
-    const NOTHING: &str = "'12:01:30: ERROR: function: sahara_rx_data:276 Unable to read packet header. Only read 0 bytes.'; '12:01:30: ERROR: function: sahara_main:982 Sahara protocol error'; exit 1";
+    const NOTHING: &str = "'12:01:30: INFO: function: rx_data:294 Received 0 bytes'; '12:01:30: INFO: function: sahara_rx_data:271 Read 0 bytes, Header indicates command 0 and packet length 0 bytes'; '12:01:30: ERROR: function: sahara_rx_data:276 Unable to read packet header. Only read 0 bytes.'; '12:01:30: ERROR: function: sahara_main:982 Sahara protocol error'; exit 1";
     const HEARD: &str = "'12:00:00: EVENT: RECEIVED <-- SAHARA_HELLO';";
     const CUT: &str = "'12:00:00: ERROR: function: rx_data:246 Error occurred while reading from COM port'; exit 1";
 
     type Tries = Vec<(String, bool)>;
+
+    #[test]
+    fn partial_rx_or_xml_never_triggers_a_reset() {
+        let header = "20:30:06: INFO: function: sahara_rx_data:271 Read 8 bytes, Header indicates command 1836597052 and packet length 1702240364 bytes";
+        assert!(xml_reply(&body(header)));
+        assert!(!xml_reply("header indicates command 1 and packet length 48 bytes"));
+        let mut state = Refused::default();
+        state.line("sahara_wait_hello");
+        state.line("info: function: rx_data:294 received 1 bytes");
+        state.line("unable to read packet header. only read 0 bytes");
+        assert!(!state.silent());
+        let xml = format!("{WAIT}'{header}'; exit 0");
+        let silent = format!("{WAIT}{NOTHING}");
+        for scripts in [vec![xml.clone()], vec![silent, xml]] {
+            let (r, calls, _) = tries(&scripts, None, true);
+            assert_eq!(r.unwrap_err().to_string(), XML_ACTIVE);
+            assert_eq!(calls.len(), scripts.len());
+        }
+    }
+
+    #[test]
+    fn a_stuck_reset_or_loader_is_reaped_without_retry() {
+        let (tx, _) = mpsc::channel();
+        for (reply, expected) in [("'INFO: tx_data:203 Transmitting 48 bytes';", RESET_TIMEOUT),
+                                  (HEARD, LOADER_TIMEOUT)] {
+            let ctl = prewrite::Control::default();
+            let started = Instant::now();
+            let text = diagnostics::logged(|_| {
+                let mut cmd = ps();
+                cmd.arg(format!("{WAIT}{reply}Start-Sleep -Seconds 60"));
+                let failure = ctl.run(prewrite::Phase::Loader, || {
+                    run_loader_bounded(&mut cmd, &tx, &ctl,
+                        Duration::from_secs(3), Duration::from_secs(4), true)
+                }).unwrap().unwrap();
+                assert_eq!(failure.error, expected);
+                assert!(!failure.silent() && !failure.cut());
+            });
+            assert!(started.elapsed() < Duration::from_secs(10));
+            assert_eq!(text.matches("tool=powershell exit=").count(), 1, "{text}");
+            assert_eq!(ctl.active(), None);
+        }
+    }
+
     fn tries(scripts: &[String], back: Option<&str>, safe: bool) -> (Result<String>, Tries, String) {
         let calls = std::cell::RefCell::new(Vec::new());
         let ctl = prewrite::Control::default();
@@ -461,7 +584,7 @@ mod tests {
             (vec![&silent, &cut, &sent], Some("COM9"), Ok("COM9"), vec![com5(false), com5(true), com9.clone()]),
             (vec![&silent, &cut, &silent], Some("COM9"), Err(SILENT), vec![com5(false), com5(true), com9.clone()]),
             (vec![&silent, &cut, &cut], Some("COM9"), Err(failed), vec![com5(false), com5(true), com9]),
-            (vec![&silent, &cut], None, Err(SILENT), vec![com5(false), com5(true)]),
+            (vec![&silent, &cut], None, Err(edl::LINK_LOST), vec![com5(false), com5(true)]),
         ] {
             let scripts: Vec<_> = scripts.into_iter().cloned().collect();
             let (result, made, shown) = tries(&scripts, back, true);
@@ -526,7 +649,7 @@ mod tests {
     #[test]
     fn the_retry_is_explained_in_every_language() {
         let table = Languages::parse(include_str!("languages.txt")).unwrap();
-        for text in [RESET, BACK, SILENT] {
+        for text in [RESET, BACK, SILENT, XML_ACTIVE, LOADER_TIMEOUT, RESET_TIMEOUT, edl::LINK_LOST] {
             for i in 1..table.names.len() {
                 let shown = table.translate(i, text);
                 assert!(shown.contains("9008") && !shown.chars().any(|c| ('\u{ac00}'..='\u{d7a3}').contains(&c)), "{shown}");
@@ -536,15 +659,18 @@ mod tests {
 
     /// A pipe that behaves like a tablet in 9008, one letter for each connection.
     /// S says nothing. Z takes the reset and says nothing. X takes the reset and
-    /// leaves. R takes the reset and then the loader. N takes the loader.
+    /// leaves. H hangs after the reset. R takes the reset and then the loader.
+    /// N takes the loader.
     const TABLET: &str = r#"
 $ErrorActionPreference='Stop'
 $p=New-Object IO.Pipes.NamedPipeServerStream('tb371fc-qa-reset','InOut',1,'Message','Asynchronous')
 function get($n){$b=New-Object byte[] $n;$o=0;while($o -lt $n){$k=$p.Read($b,$o,$n-$o);if($k -eq 0){throw 'closed'};$o+=$k};,$b}
 function put($w){$b=[byte[]]($w|%{[BitConverter]::GetBytes([uint32]$_)});$p.Write($b,0,$b.Length);$p.Flush()}
 foreach($mode in $modes.ToCharArray()){
- $p.WaitForConnection()
- if('ZXR'.Contains($mode)){$r=get 48;if($r[0] -ne 0x13 -or $r[4] -ne 48){throw 'no reset'};'reset'}
+ $c=$p.BeginWaitForConnection($null,$null)
+ if(-not $c.AsyncWaitHandle.WaitOne(15000)){throw 'connect timeout'}
+ $p.EndWaitForConnection($c)
+ if('ZXRH'.Contains($mode)){$r=get 48;if($r[0] -ne 0x13 -or $r[4] -ne 48){throw 'no reset'};'reset'}
  if('SZ'.Contains($mode)){Start-Sleep -Milliseconds 300;$p.Write((New-Object byte[] 1),0,0);'silent'}
  if('RN'.Contains($mode)){
   put @(1,48,2,1,1024,0,0,0,0,0,0,0)
@@ -569,14 +695,17 @@ foreach($mode in $modes.ToCharArray()){
             ("SR", Ok(()), "silent reset loader"),
             ("SZ", Err(SILENT), "silent reset silent"),
             ("SXN", Ok(()), "silent reset loader"),
+            ("SH", Err(RESET_TIMEOUT), "silent reset"),
         ] {
             let root = tempfile::tempdir().unwrap();
             fs::create_dir(root.path().join("tools")).unwrap();
             fs::write(root.path().join("tools").join(LOADER), &data).unwrap();
             let got = root.path().join("got.bin");
             let script = format!("$modes='{modes}';$size={};$got='{}'\n{TABLET}", data.len(), got.display());
-            let tablet = ps().arg(script).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            let mut tablet = ps().arg(script).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+            let started = Instant::now();
             while !fs::read_dir(r"\\.\pipe\").unwrap().flatten().any(|f| f.file_name() == "tb371fc-qa-reset") {
+                assert!(started.elapsed() < Duration::from_secs(10) && tablet.try_wait().unwrap().is_none(), "missing test pipe");
                 thread::sleep(Duration::from_millis(100));
             }
             let ctl = prewrite::Control::default();
@@ -593,6 +722,9 @@ foreach($mode in $modes.ToCharArray()){
                 });
             });
             let shown: Vec<_> = shown.into_iter().map(|(_, l)| l).collect();
+            if modes == "SH" {
+                assert!((20..32).contains(&started.elapsed().as_secs()));
+            }
             let tablet = tablet.wait_with_output().unwrap();
             let said = String::from_utf8_lossy(&tablet.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
             let errors = String::from_utf8_lossy(&tablet.stderr).into_owned();

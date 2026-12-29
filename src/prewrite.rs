@@ -174,12 +174,15 @@ mod tests {
             .is_err());
     }
     #[test]
-    #[ignore = "one-minute offline regression using a simulated loader"]
-    fn loader_outlasts_old_deadline() {
+    #[ignore = "30-second offline regression using a simulated loader"]
+    fn no_hello_stops_at_the_prewrite_deadline() {
         let (tx, rx) = mpsc::channel();
         let ctl = Control::default();
-        transfer_watch::sahara(ps().arg("Start-Sleep -Seconds 62"), &tx, &ctl).unwrap();
-        assert!(rx.try_iter().count() >= 4);
+        let start = std::time::Instant::now();
+        let e = transfer_watch::sahara(ps().arg("Start-Sleep -Seconds 62"), &tx, &ctl).unwrap_err();
+        assert!(e.to_string().contains("로더 전송 시간"));
+        assert!((30..40).contains(&start.elapsed().as_secs()));
+        assert!(rx.try_iter().count() >= 1);
         assert_eq!(ctl.active(), None);
     }
     #[test]

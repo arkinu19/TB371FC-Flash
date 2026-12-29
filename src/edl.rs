@@ -298,6 +298,7 @@ fn active_port(
 }
 
 pub const CHANGED: &str = "USB 연결 위치나 대상 기기가 바뀌었습니다. 처음부터 다시 확인하세요.";
+pub const LINK_LOST: &str = "Windows에서 9008 포트를 찾을 수 없습니다. USB 연결과 드라이버를 확인하고 9008에 다시 진입하세요.";
 pub const MULTIPLE: &str = "다른 USB 기기를 분리하세요.";
 const QUERY: &str = "9008 조회 실패";
 
@@ -460,10 +461,17 @@ pub fn recheck(target: &Target) -> Result<()> {
 }
 
 fn verify_snapshot(target: &Target, state: Probe) -> Result<()> {
-    if single(state)?.as_ref() != Some(target) {
-        return Err(CHANGED.into());
+    match single(state)? {
+        None => {
+            diagnostics::event("edl_recheck=missing");
+            Err(LINK_LOST.into())
+        }
+        Some(current) if &current != target => {
+            diagnostics::event("edl_recheck=changed");
+            Err(CHANGED.into())
+        }
+        Some(_) => Ok(()),
     }
-    Ok(())
 }
 
 pub fn scan(refresh: bool) -> (std::result::Result<String, String>, Driver) {
@@ -751,7 +759,7 @@ mod tests {
         ] {
             assert!(verify_snapshot(&original, Probe::Connected(changed)).is_err());
         }
-        assert!(verify_snapshot(&original, Probe::Empty).is_err());
+        assert_eq!(verify_snapshot(&original, Probe::Empty).unwrap_err().to_string(), LINK_LOST);
         assert!(verify_snapshot(&original, Probe::Multiple).is_err());
     }
 

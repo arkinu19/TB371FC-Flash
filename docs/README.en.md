@@ -10,6 +10,10 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## v2.1.0 · Sahara / Firehose
+
+If a Firehose XML response is received during the Sahara connection, the transfer is aborted. Hold down the power button to exit 9008 mode, then re-enter it. The initial response timeout is 30 seconds, the post-reset response timeout is 20 seconds, and the loader transfer is limited to a maximum of 120 seconds per attempt. These limits do not apply to partition writing.
+
 ## v2.0.8 · R14.1 · EDL
 
 For a TB371FC **already running R14.1 (v38)** that stopped booting after V3, open **Change the kernel** in Flash 2.0.8 or later. Choose NonRoot V9 #101 or KernelSU-Next V9 #102, verify the download and connect one tablet in Qualcomm 9008 mode. No Android boot or USB debugging approval is needed. Confirm the installed ROM and slot A yourself. Flash checks the underlying system and stops before writing if no signed chain matches. Do not select a full install or factory reset. PC checks only. Recovery on hardware is untested.
