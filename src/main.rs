@@ -32,6 +32,7 @@ mod usb_speed;
 use edl::ports;
 mod linear;
 mod live_child;
+mod relock;
 mod releases;
 mod slot_mark;
 mod stock_kernel;
@@ -135,25 +136,6 @@ fn fastvar(id: &str, key: &str) -> Result<String> {
                 .map(|v| v.trim().to_string())
         })
         .ok_or_else(|| format!("{key} 확인 실패").into())
-}
-fn relock() -> Result<String> {
-    let id = one(devices(true)?)?;
-    let product = fastvar(&id, "product")?;
-    if !product.eq_ignore_ascii_case("TB371FC") {
-        return Err(format!("Fastboot 모델 확인 필요 ({product})").into());
-    }
-    let state = fastvar(&id, "unlocked")?;
-    if state != "yes" {
-        return Err(format!("현재 잠금 해제 여부={state} · 전환 중단").into());
-    }
-    {
-        let size = fastvar(&id, "partition-size:proinfo")?;
-        if u64::from_str_radix(size.trim_start_matches("0x"), 16).unwrap_or(0) == 0 {
-            return Err("proinfo 파티션을 확인하지 못했습니다.".into());
-        }
-    }
-    run(tool("fastboot.exe").args(["-s", &id, "flashing", "lock"]))?;
-    Ok("명령 전달 완료 · 태블릿에서 승인 후 재부팅하고 잠금 상태를 다시 확인하세요.".into())
 }
 fn hash(r: &mut impl Read, n: u64) -> Result<String> {
     let mut h = Sha256::new();
@@ -736,7 +718,7 @@ fn task(
             run(tool("adb.exe").args(["-s", &id, "reboot", "bootloader"]))?;
             Ok("Fastboot 전환 요청 완료".into())
         }
-        4 => relock(),
+        4 => Err("Relock confirmation required".into()),
         5 => Err("sn.img required".into()), // Cannot dispatch unlock through a generic task.
         6 => {
             let tool = ps().env("TB_DRIVER",home().join("driver/qcser.inf")).arg(r#"$ErrorActionPreference='Stop';try{$p=Start-Process -FilePath "$env:SystemRoot\System32\pnputil.exe" -ArgumentList ('/add-driver "' + $env:TB_DRIVER + '" /install') -Verb RunAs -WindowStyle Hidden -Wait -PassThru}catch{exit 1223}; exit $p.ExitCode"#).output()?;
@@ -927,6 +909,15 @@ impl App {
         } else {
             None
         };
+        let relock_link = if n == 4 {
+            if self.tab != 1 || self.lock_choice != 4 || !self.ack || self.confirm.trim() != "LOCK" {
+                return;
+            }
+            // A manual Fastboot connection can also follow a failed ADB reboot.
+            self.link.take().and_then(|rx| rx.try_recv().ok())
+        } else {
+            None
+        };
         let authorization = if n == 5 {
             if self.tab != 1 || self.lock_choice != 5 || !self.sn.consent(self.ack, &self.confirm) {
                 return;
@@ -959,11 +950,11 @@ impl App {
         self.status = "처리 중…".into();
         self.ack = false;
         self.confirm.clear();
-        if n == 3 && self.tab == 1 && self.lock_choice == 5 {
+        if n == 3 && self.tab == 1 && matches!(self.lock_choice, 4 | 5) {
             let (sender, receiver) = mpsc::channel();
             self.link = Some(receiver);
             let lang = self.language;
-            thread::spawn(move || match sn::reboot_for_unlock(sender) {
+            thread::spawn(move || match sn::reboot_for_fastboot(sender) {
                 Ok(()) => note(&tx, 1., "Fastboot 전환 요청 완료"),
                 Err(e) => note(&tx, -1., e.label(lang).to_owned()),
             });
@@ -988,7 +979,11 @@ impl App {
                 return;
             }
             let trace = diagnostics::begin(n, item.as_ref(), &tx);
-            let result = task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref());
+            let result = if n == 4 {
+                relock::run(relock_link.as_ref(), &tx)
+            } else {
+                task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref())
+            };
             let saved = diagnostics::finish(&result, dl.stopped() || dl.prewrite.cancelled());
             if trace.is_some() && !saved {
                 note(&tx, 0., "진단 로그 일부를 저장하지 못했습니다.");

@@ -271,7 +271,7 @@ fn a_restore_opens_the_newest_usual_backup() {
     crate::backup::USUAL.set(None);
 }
 #[test]
-fn an_unlock_needs_the_word_and_fastboot() {
+fn a_relock_needs_the_word_and_fastboot() {
     let mut h = Hand::new();
     h.tap("@boot");
     h.tap("@relock");
@@ -284,9 +284,34 @@ fn an_unlock_needs_the_word_and_fastboot() {
     h.tick_all();
     assert!(!h.app.can_start());
     h.app.confirm = "LOCK".into();
+    h.app.state = Some(state("", "USB, OTHER", ""));
+    assert!(!h.app.can_start());
+    h.app.state = Some(state("", "USB", ""));
     h.rest();
     h.tap("@start_lock");
     assert_eq!(STARTED.take(), ["4"]);
+}
+#[test]
+fn relock_results_do_not_prompt_for_a_second_lock() {
+    for (message, end, title) in [
+        (relock::ALREADY_LOCKED, End::Done, "@d_locked"),
+        (relock::LOCK_SENT, End::Done, "@d_confirm_lock"),
+        (relock::UNCONFIRMED, End::Failed, "@x_lock_unknown"),
+    ] {
+        let mut h = Hand::new();
+        h.app.begin(Goal::Boot);
+        h.app.lock_choice = 4;
+        h.app.flow.step = Step::Run;
+        h.app.flow.end = Some(Finish {
+            job: Job::Task(4), end, message: message.into(), wrote: false, switched: false,
+        });
+        h.rest();
+        assert!(h.sees(title) && !h.sees("@retry"));
+        assert_eq!(h.sees("@d_boot_next"), message == relock::LOCK_SENT);
+        h.tap("@home");
+        assert_eq!(h.app.flow.goal, None);
+        assert!(STARTED.take().is_empty());
+    }
 }
 #[test]
 fn a_force_update_lists_its_packages_at_once() {

@@ -207,7 +207,7 @@ fn fastboot(op: Op<'_>) -> Option<String> {
         std::str::from_utf8(&out.stderr).ok()?
     ))
 }
-fn clean(s: &str) -> bool {
+pub(crate) fn clean(s: &str) -> bool {
     let l = s.to_ascii_lowercase();
     !s.is_empty()
         && !s.contains('\0')
@@ -259,7 +259,7 @@ fn field(response: &str, key: &str, value: &str) -> bool {
 }
 // Conservative allowlist of affirmative platform-tools receipts; any other
 // output, even with exit status zero, is not evidence of a successful write.
-fn summary(line: &str) -> bool {
+pub(crate) fn summary(line: &str) -> bool {
     let t = line.strip_prefix("Finished. ").unwrap_or(line);
     let Some(time) = t
         .strip_prefix("Total time:")
@@ -271,7 +271,7 @@ fn summary(line: &str) -> bool {
         .parse::<f32>()
         .is_ok_and(|v| v.is_finite() && v >= 0.)
 }
-fn ok(line: &str) -> bool {
+pub(crate) fn ok(line: &str) -> bool {
     let Some(time) = line.trim().strip_prefix("OKAY") else {
         return false;
     };
@@ -327,7 +327,7 @@ fn receipt(s: &str, transfer: bool) -> bool {
     count == if transfer { 2 } else { 1 }
 }
 
-fn single(s: &str) -> Option<String> {
+pub(crate) fn single(s: &str) -> Option<String> {
     let mut it = s.lines().filter(|v| !v.trim().is_empty());
     let mut fields = it.next()?.split_whitespace();
     let id = fields.next()?;
@@ -371,12 +371,21 @@ impl Link {
             time: std::time::Instant::now(),
         })
     }
-    fn matches(&self, id: &str) -> bool {
+    pub(crate) fn same_device(&self, id: &str) -> bool {
         let rhs: [u8; 32] = Sha256::digest(id.as_bytes()).into();
-        self.time.elapsed() < Duration::from_secs(600) && rhs == self.digest
+        rhs == self.digest
+    }
+    pub(crate) fn matches(&self, id: &str) -> bool {
+        self.time.elapsed() < Duration::from_secs(600) && self.same_device(id)
+    }
+    #[cfg(test)]
+    pub(crate) fn for_relock_test(id: &str, age: Duration) -> Self {
+        let mut proof = Self::bind(id, "TB371FC").unwrap();
+        proof.time -= age;
+        proof
     }
 }
-pub fn reboot_for_unlock(link: Sender<Link>) -> Checked<()> {
+pub fn reboot_for_fastboot(link: Sender<Link>) -> Checked<()> {
     let output = tool("adb.exe")
         .arg("devices")
         .output()

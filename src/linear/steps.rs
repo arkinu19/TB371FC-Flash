@@ -974,8 +974,10 @@ impl App {
     fn result(&mut self, ui: &mut Ui, tr: &Translate<'_>, lang: usize, end: &Finish) {
         let done = end.end == End::Done;
         let goal = self.flow.goal;
+        let already_locked = self.relock() && end.message == relock::ALREADY_LOCKED;
+        let unconfirmed = self.relock() && end.message.contains(relock::UNCONFIRMED);
         let log = btn(w(lang, "@log"), Look::Small, true);
-        let main = if done {
+        let main = if done || unconfirmed {
             btn(w(lang, "@home"), Look::Main, true)
         } else if end.wrote {
             btn(w(lang, "@reconnect"), Look::Hot, true)
@@ -984,7 +986,7 @@ impl App {
         };
         match footer(ui, &[log], &[main]) {
             Some(0) => self.flow.dialog = Some(Dialog::Log),
-            Some(_) if done => return self.home_screen(),
+            Some(_) if done || unconfirmed => return self.home_screen(),
             Some(_) => return self.go(Step::Link),
             None => {}
         }
@@ -994,6 +996,9 @@ impl App {
         let no_reset = heard(slot_mark::RESET_FAILED);
         body(ui, "result", |ui| {
             let (head, sub, tone) = match (done, goal) {
+                (true, Some(Goal::Boot)) if already_locked => ("@d_locked", "@d_unchanged", Tone::Good),
+                (true, Some(Goal::Boot)) if self.relock() => ("@d_confirm_lock", "@d_boot_next", Tone::Warn),
+                (false, Some(Goal::Boot)) if unconfirmed => ("@x_lock_unknown", "@x_lock_check", Tone::Warn),
                 (true, Some(Goal::Boot)) => ("@d_boot", "@d_boot_sub", Tone::Good),
                 (true, Some(Goal::Backup)) if !self.flow.restore => {
                     ("@d_save", "@d_save_sub", Tone::Good)
@@ -1015,7 +1020,7 @@ impl App {
             title(ui, w(lang, head), "");
             notice(ui, tone, "", w(lang, sub));
             boxed(ui, |ui| text(ui, tr(&end.message), 15., TEXT, false));
-            if done {
+            if done && !self.relock() {
                 if unmarked {
                     notice(ui, Tone::Warn, "", w(lang, "@d_unmarked"));
                 }

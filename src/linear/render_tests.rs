@@ -449,6 +449,21 @@ const SCENES: &[Scene] = &[
         a.begin(Goal::Boot);
         ended(a, 5, End::Done, false, "OK");
     }),
+    ("34a-locked", |a| {
+        a.begin(Goal::Boot);
+        a.lock_choice = 4;
+        ended(a, 4, End::Done, false, relock::ALREADY_LOCKED);
+    }),
+    ("34b-confirm-lock", |a| {
+        a.begin(Goal::Boot);
+        a.lock_choice = 4;
+        ended(a, 4, End::Done, false, relock::LOCK_SENT);
+    }),
+    ("34c-unknown-lock", |a| {
+        a.begin(Goal::Boot);
+        a.lock_choice = 4;
+        ended(a, 4, End::Failed, false, relock::UNCONFIRMED);
+    }),
     ("35-log", |a| {
         for n in 0..12 {
             a.history.push("QA", &format!("Sample {n}"));

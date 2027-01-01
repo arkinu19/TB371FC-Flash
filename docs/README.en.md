@@ -10,6 +10,10 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## v2.1.1 · Bootloader relock
+
+Relocking switches from fastbootd to bootloader Fastboot automatically. A locked tablet simply reboots. For an unlocked tablet, Flash checks `proinfo` and sends the lock request once. **Confirming on the tablet erases your data.** Back up first and use only a ROM verified to boot when locked. Select `LOCK THE BOOTLOADER` with the volume buttons and press Power to confirm. If the reply is lost, check the tablet before retrying. Relocking remains separate from a full installation.
+
 ## v2.1.0 · Sahara / Firehose
 
 If a Firehose XML response is received during the Sahara connection, the transfer is aborted. Hold down the power button to exit 9008 mode, then re-enter it. The initial response timeout is 30 seconds, the post-reset response timeout is 20 seconds, and the loader transfer is limited to a maximum of 120 seconds per attempt. These limits do not apply to partition writing.

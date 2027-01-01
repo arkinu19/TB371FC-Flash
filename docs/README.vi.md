@@ -10,6 +10,10 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## v2.1.1 · Khóa lại bootloader
+
+Flash tự chuyển từ fastbootd sang Fastboot của bootloader. Nếu đã khóa, máy chỉ khởi động lại. Nếu đã mở khóa, Flash kiểm tra `proinfo` rồi gửi lệnh khóa một lần. **Xác nhận trên máy tính bảng sẽ xóa dữ liệu.** Hãy sao lưu trước và chỉ dùng ROM đã được kiểm chứng có thể khởi động khi khóa. Dùng phím âm lượng chọn `LOCK THE BOOTLOADER`, rồi nhấn nút nguồn để xác nhận. Nếu mất phản hồi, hãy kiểm tra máy trước khi thử lại. Khóa lại và cài đặt đầy đủ vẫn là hai thao tác riêng.
+
 ## v2.1.0 · Sahara / Firehose
 
 Nếu nhận được phản hồi Firehose XML trong khi kết nối Sahara, quá trình truyền sẽ bị hủy. Hãy nhấn giữ nút nguồn để thoát khỏi chế độ 9008 rồi vào lại. Thời gian chờ phản hồi đầu tiên là 30 giây, thời gian chờ phản hồi sau khi đặt lại là 20 giây và việc truyền loader tối đa 120 giây cho mỗi lần thử. Giới hạn này không áp dụng cho việc ghi phân vùng.
