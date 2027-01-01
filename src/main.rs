@@ -909,15 +909,11 @@ impl App {
         } else {
             None
         };
-        let relock_link = if n == 4 {
-            if self.tab != 1 || self.lock_choice != 4 || !self.ack || self.confirm.trim() != "LOCK" {
-                return;
-            }
-            // A manual Fastboot connection can also follow a failed ADB reboot.
-            self.link.take().and_then(|rx| rx.try_recv().ok())
-        } else {
-            None
-        };
+        if n == 4
+            && (self.tab != 1 || self.lock_choice != 4 || !self.ack || self.confirm.trim() != "LOCK")
+        {
+            return;
+        }
         let authorization = if n == 5 {
             if self.tab != 1 || self.lock_choice != 5 || !self.sn.consent(self.ack, &self.confirm) {
                 return;
@@ -980,7 +976,7 @@ impl App {
             }
             let trace = diagnostics::begin(n, item.as_ref(), &tx);
             let result = if n == 4 {
-                relock::run(relock_link.as_ref(), &tx)
+                relock::run(&tx)
             } else {
                 task(n, item, dir, &tx, &dl, &prompts, recovery.as_deref())
             };

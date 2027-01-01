@@ -476,6 +476,9 @@ impl App {
             .and_then(kernel_edl::recovery_rom)
     }
     pub(super) fn check_label(&self, key: &'static str, lang: usize) -> String {
+        if self.relock() && key == "@ck_one" {
+            return w(lang, "@ck_relock_one").to_owned();
+        }
         if key == "@ck_rom" {
             if let Some(rom) = self.recovery_rom() {
                 return words::f(lang, key, &[rom]);

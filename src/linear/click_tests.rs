@@ -281,6 +281,7 @@ fn a_relock_needs_the_word_and_fastboot() {
     h.tap("@next_link");
     h.tap("@next_check");
     h.on(Step::Check);
+    assert!(h.sees("@ck_relock_one"));
     h.tick_all();
     assert!(!h.app.can_start());
     h.app.confirm = "LOCK".into();
