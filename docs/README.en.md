@@ -10,6 +10,10 @@ TB371FC Flash is a Windows x64 firmware flasher built with Rust and egui for the
 
 Choose a compatible [signed kernel package](../kernel-edl/README.md). The installed kernel need not be registered. A single base is selected automatically. If several are available, choose the original installation base. Stop if unsure. In 9008 mode disconnect other devices and confirm TB371FC, active slot A and the COM port yourself.
 
+## v2.1.3 · Package lists behind a proxy
+
+If Flash cannot reach `raw.githubusercontent.com`, it requests the same catalog once through the GitHub API. Certificate and package checks stay in place. If both requests fail, Flash keeps the last list loaded in this session. Check the on-screen message and activity log for details. After an API retry, automatic refresh waits five minutes. You can still refresh manually at any time.
+
 ## v2.1.2 · Bootloader relock
 
 Standalone relocking now follows the R5 script without checking the Fastboot product name or requiring an earlier ADB session. Connect only one TB371FC throughout. If already locked, the tablet is asked to reboot. Otherwise an empty `partition-size:proinfo` result stops relocking. Flash does not create the partition or change the GPT.

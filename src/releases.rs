@@ -4,12 +4,19 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+mod transport;
+pub(crate) use transport::Kind as ListError;
+
+const CONTENTS_URL: &str =
+    "https://api.github.com/repos/arkinu19/TB371FC-OneUI9/contents/flasher/catalog-v1.json?ref=main";
 const API: &str = "https://api.github.com/repos/arkinu19/TB371FC-OneUI9/releases";
 const CATALOG_URL: &str =
     "https://raw.githubusercontent.com/arkinu19/TB371FC-OneUI9/main/flasher/catalog-v1.json";
 const RELEASES: &str = "https://github.com/arkinu19/TB371FC-OneUI9/releases/download";
 const MANIFEST: &str = "tb371fc-flash-v1.json";
 pub const PERIOD: Duration = Duration::from_secs(90);
+// A second API call every 90 seconds would exhaust GitHub's anonymous quota.
+pub const CONTENTS_PERIOD: Duration = Duration::from_secs(5 * 60);
 pub const MAX: usize = 100;
 const RELEASE_PAGE_SIZE: usize = 100;
 const MAX_RELEASE_PAGES: usize = 10;
@@ -244,44 +251,52 @@ pub fn match_assets(data: &Value, items: &[Value]) -> Releases {
 }
 
 pub(super) fn blob(url: &str, cap: u64, redirects: bool, seconds: u32) -> Result<Option<Vec<u8>>> {
-    let mut c = cmd(r"C:\Windows\System32\curl.exe");
-    c.args([
-        "-q",
-        "-sS",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--max-time",
-        &seconds.to_string(),
-        "--max-filesize",
-        &cap.to_string(),
-        "--header",
-        "Cache-Control: no-cache",
-        "-A",
-        "TB371FC-Flash",
-        "--write-out",
-        "%{http_code}",
-        "--url",
-        url,
-    ]);
-    if redirects {
-        c.args(["--location", "--max-redirs", "4"]);
-    }
-    let mut o = c.output()?;
-    if !o.status.success() || o.stdout.len() < 3 || o.stdout.len() as u64 > cap + 3 {
-        return Err("GitHub data not available".into());
-    }
-    let end = o.stdout.len() - 3;
-    match &o.stdout[end..] {
-        b"200" => {
-            o.stdout.truncate(end);
-            Ok(Some(o.stdout))
+    transport::request(url, cap, redirects, seconds, false)
+}
+
+#[derive(Default, Debug)]
+pub(crate) struct Diagnostics {
+    pub(crate) used_contents: bool,
+    pub(crate) lines: Vec<String>,
+    pub(crate) error: Option<ListError>,
+}
+
+impl Diagnostics {
+    // Arbitrary errors can contain response bodies or credentials. Only the
+    // transport's allowlisted fields may leave the worker.
+    fn record(&mut self, err: &(dyn std::error::Error + 'static), default: &'static str) {
+        if let Some(failure) = err.downcast_ref::<transport::Failure>() {
+            self.lines.push(failure.to_string());
+            self.error = Some(failure.kind);
+        } else {
+            self.lines.push(default.to_owned());
+            self.error = Some(ListError::Other);
         }
-        b"404" => Ok(None),
-        _ => Err("GitHub data not available".into()),
     }
 }
+
+fn catalog(
+    stamp: u64,
+    diagnostics: &mut Diagnostics,
+    mut read: impl FnMut(&str, bool) -> Result<Option<Vec<u8>>>,
+) -> Result<Vec<Value>> {
+    let primary = format!("{CATALOG_URL}?fresh={stamp}");
+    let bytes = match read(&primary, false) {
+        Ok(Some(bytes)) => bytes,
+        // As before, an intentionally absent catalog permits manifest discovery.
+        Ok(None) => return Ok(Vec::new()),
+        Err(e) => {
+            diagnostics.record(e.as_ref(), "raw.githubusercontent.com unavailable");
+            diagnostics.used_contents = true;
+            let bytes = read(CONTENTS_URL, true)?.ok_or("GitHub catalog unavailable")?;
+            diagnostics.lines.push("api.github.com /contents".into());
+            bytes
+        }
+    };
+    // A response that fails validation must never be treated as a missing file.
+    parse(&serde_json::from_slice(&bytes)?)
+}
+
 fn manifest(
     r: &Value,
     fetch: impl FnOnce(&str, u64, &str) -> Result<Vec<u8>>,
@@ -473,18 +488,17 @@ pub fn clear_supplements() {
     }
 }
 pub fn fetch() -> Result<Feed> {
+    fetch_inner(&mut Diagnostics::default())
+}
+
+fn fetch_inner(diagnostics: &mut Diagnostics) -> Result<Feed> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();
-    let base = match blob(
-        &format!("{CATALOG_URL}?fresh={stamp}"),
-        512 * 1024,
-        false,
-        10,
-    )? {
-        Some(bytes) => parse(&serde_json::from_slice(&bytes)?)?,
-        None => Vec::new(),
-    };
+    let base = catalog(stamp, diagnostics, |url, contents| {
+        transport::request(url, 512 * 1024, false, 10, contents)
+    })?;
+    diagnostics.error = None;
     let cache = SUPPLEMENTS.get_or_init(|| Mutex::new(None));
     let cached = cache
         .lock()
@@ -544,10 +558,19 @@ pub fn fetch() -> Result<Feed> {
     }
     Ok(feed)
 }
-pub fn refresh() -> Receiver<Option<Feed>> {
+pub(crate) struct Refresh {
+    pub(crate) feed: Option<Feed>,
+    pub(crate) diagnostics: Diagnostics,
+}
+
+pub(crate) fn refresh() -> Receiver<Refresh> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(fetch().ok());
+        let mut diagnostics = Diagnostics::default();
+        let feed = fetch_inner(&mut diagnostics)
+            .map_err(|e| diagnostics.record(e.as_ref(), "GitHub catalog unavailable"))
+            .ok();
+        let _ = tx.send(Refresh { feed, diagnostics });
     });
     rx
 }
@@ -593,6 +616,81 @@ mod tests {
             {"name":MANIFEST,"state":"uploaded","size":bytes.len(),"digest":format!("sha256:{:x}",Sha256::digest(bytes))}
         ]})
     }
+    #[test]
+    fn catalog_prefers_raw_and_keeps_404_manifest_discovery() {
+        for present in [true, false] {
+            let row = entry("release.zip");
+            let mut calls = 0;
+            let mut log = Diagnostics::default();
+            let rows = catalog(123, &mut log, |url, use_contents| {
+                calls += 1;
+                assert_eq!(url, format!("{CATALOG_URL}?fresh=123"));
+                assert!(!use_contents);
+                Ok(present.then(|| doc(vec![row.clone()]).to_string().into_bytes()))
+            }).unwrap();
+            assert_eq!(rows, if present { vec![row] } else { Vec::new() });
+            assert_eq!(calls, 1);
+            assert!(log.lines.is_empty());
+            assert!(!log.used_contents);
+        }
+    }
+
+    #[test]
+    fn catalog_falls_back_once_to_the_same_validated_file() {
+        let row = entry("release.zip");
+        let valid = doc(vec![row.clone()]).to_string().into_bytes();
+        for (answer, accepted) in [
+            (Some(valid), true),
+            (Some(b"{}".to_vec()), false),
+            (Some(b"bad json".to_vec()), false),
+            (None, false),
+        ] {
+            let mut calls = Vec::new();
+            let mut log = Diagnostics::default();
+            let fetched = catalog(123, &mut log, |url, use_contents| {
+                calls.push((url.to_owned(), use_contents));
+                if !use_contents {
+                    return Err("do not log proxy credentials".into());
+                }
+                Ok(answer.clone())
+            });
+            assert_eq!(calls, [
+                (format!("{CATALOG_URL}?fresh=123"), false),
+                ("https://api.github.com/repos/arkinu19/TB371FC-OneUI9/contents/flasher/catalog-v1.json?ref=main".to_owned(), true),
+            ]);
+            assert!(log.used_contents);
+            assert!(!format!("{log:?}").contains("credentials"));
+            if accepted {
+                assert_eq!(fetched.unwrap(), vec![row.clone()]);
+            } else {
+                assert!(fetched.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn catalog_rejects_bad_primary_without_retry_and_two_failures_without_a_feed() {
+        let mut calls = 0;
+        let mut log = Diagnostics::default();
+        let bad = catalog(0, &mut log, |_, _| {
+            calls += 1;
+            Ok(Some(br#"{"device":"other","schema":1,"packages":[]}"#.to_vec()))
+        });
+        assert!(bad.is_err());
+        assert_eq!(calls, 1);
+        let mut requests = Vec::new();
+        let err = catalog(0, &mut log, |_, contents| {
+            requests.push(contents);
+            Err("private details".into())
+        }).unwrap_err();
+        log.record(err.as_ref(), "GitHub catalog unavailable");
+        assert_eq!(requests, [false, true]);
+        assert_eq!(log.lines.len(), 2);
+        assert!(log.used_contents);
+        assert_eq!(log.error, Some(ListError::Other));
+        assert!(!format!("{log:?}").contains("private"));
+    }
+
     #[test]
     fn force49_release_requires_every_verified_part() {
         // A package this app has never seen, listed with its image hashes.

@@ -771,3 +771,42 @@ fn a_very_long_log_is_whole_and_quick() {
     h.rest();
     assert!(h.words.iter().any(|(s, _)| s.contains("] line 0 ")), "{:?}", h.words);
 }
+
+#[test]
+fn failed_refresh_keeps_packages_and_success_clears_the_warning() {
+    let mut h = Hand::new();
+    let old = (h.app.items.clone(), h.app.remote.clone());
+    assert!(!old.0.is_empty());
+    let failed = |kind| releases::Refresh {
+        feed: None,
+        diagnostics: releases::Diagnostics {
+            used_contents: true,
+            error: Some(kind),
+            lines: vec!["host=raw.githubusercontent.com curl=35 schannel=0x80092012".into()],
+        },
+    };
+    let before = std::time::Instant::now();
+    h.app.finish_refresh(failed(releases::ListError::Certificate));
+    assert!(h.app.refresh_due >= before + std::time::Duration::from_secs(300));
+    assert_eq!((&h.app.items, &h.app.remote), (&old.0, &old.1));
+    assert!(h.app.history.copy(&str::to_owned).contains("0x80092012"));
+    h.app.items.clear();
+    h.app.remote = None;
+    h.tap("@full");
+    for (kind, key) in [
+        (releases::ListError::Certificate, "@list_cert"),
+        (releases::ListError::Proxy, "@list_proxy"),
+        (releases::ListError::Network, "@list_net"),
+        (releases::ListError::Other, "@list_error"),
+    ] {
+        h.app.finish_refresh(failed(kind));
+        h.rest();
+        assert!(h.sees(key) && !h.sees("@list_none"), "{key}");
+    }
+    h.app.finish_refresh(releases::Refresh {
+        feed: Some(Default::default()),
+        diagnostics: Default::default(),
+    });
+    h.rest();
+    assert!(h.sees("@list_none") && !h.sees("@list_error"));
+}

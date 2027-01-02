@@ -178,6 +178,7 @@ pub(super) fn app(fonts: &egui::FontDefinitions, language: usize) -> App {
         state: Some(state("", "", "")),
         usb: Some(usb_speed::Link { speed: usb_speed::Speed::Plus, slower: false }),
         feed: None,
+        list_error: None,
         items,
         catalog_page: 0,
         refresh_due: Instant::now() + releases::PERIOD,
@@ -270,6 +271,31 @@ const SCENES: &[Scene] = &[
     ("03c-home-driver-problem", |a| a.driver = Some(edl::Driver::Problem)),
     ("03d-home-driver-unknown", |a| a.driver = Some(edl::Driver::Unknown)),
     ("04-pick-full", |a| a.begin(Goal::Full)),
+    ("04-Certificate", |a| {
+        a.items.clear();
+        a.list_error = Some(releases::ListError::Certificate);
+        a.begin(Goal::Full);
+    }),
+    ("04-Proxy", |a| {
+        a.items.clear();
+        a.list_error = Some(releases::ListError::Proxy);
+        a.begin(Goal::Full);
+    }),
+    ("04-Network", |a| {
+        a.items.clear();
+        a.list_error = Some(releases::ListError::Network);
+        a.begin(Goal::Full);
+    }),
+    ("04-Other", |a| {
+        a.items.clear();
+        a.list_error = Some(releases::ListError::Other);
+        a.begin(Goal::Full);
+    }),
+    ("04-Empty", |a| {
+        a.items.clear();
+        a.list_error = None;
+        a.begin(Goal::Full);
+    }),
     ("05-pick-kernel", |a| choose(a, Goal::Kernel)),
     ("05b-kernel-versions", |a| {
         kernels(a, 6);
@@ -605,6 +631,14 @@ const SCENES: &[Scene] = &[
             a.items.push(p);
         }
         a.catalog_page = 1;
+    }),
+    ("38b-settings-error", |a| {
+        a.list_error = Some(releases::ListError::Certificate);
+        a.flow.dialog = Some(Dialog::Settings);
+    }),
+    ("01b-home-error", |a| {
+        a.items.clear();
+        a.list_error = Some(releases::ListError::Proxy);
     }),
     ("38a-settings-full", |a| {
         a.driver = Some(edl::Driver::Problem);

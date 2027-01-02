@@ -304,6 +304,19 @@ impl App {
             || releases::source(p, Path::new(&self.dir), &self.remote, false)
                 != "\u{bbf8}\u{ac8c}\u{c2dc}"
     }
+    pub(super) fn list_message(&self) -> &'static str {
+        use releases::ListError::*;
+        if self.feed.is_some() {
+            return "@list_wait";
+        }
+        match self.list_error {
+            Some(Certificate) => "@list_cert",
+            Some(Proxy) => "@list_proxy",
+            Some(Network) => "@list_net",
+            Some(Other) => "@list_error",
+            None => "@list_none",
+        }
+    }
     /// Packages for a goal, the newest first.
     pub(super) fn options(&self, goal: Goal) -> Vec<Value> {
         let mut all: Vec<Value> = self
@@ -951,7 +964,14 @@ impl App {
         }
         names.truncate(4);
         if names.is_empty() {
-            w(lang, "@list_wait").to_owned()
+            let key = if self.feed.is_some() {
+                "@list_wait"
+            } else if self.list_error.is_some() {
+                "@list_failed_short"
+            } else {
+                "@list_empty_short"
+            };
+            w(lang, key).to_owned()
         } else {
             names.join(" \u{b7} ")
         }

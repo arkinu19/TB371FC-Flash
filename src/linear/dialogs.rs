@@ -301,8 +301,8 @@ impl App {
     fn list_setting(&mut self, ui: &mut Ui, lang: usize, idle: bool) {
         text(ui, w(lang, "@set_list"), 16., TEXT, true);
         let waiting = self.feed.is_some();
-        let line = if waiting {
-            w(lang, "@list_wait").to_owned()
+        let line = if waiting || self.list_error.is_some() {
+            w(lang, self.list_message()).to_owned()
         } else {
             let count = self.items.iter().filter(|p| self.offered(p)).count();
             f(lang, "@set_count", &[&count.to_string()])

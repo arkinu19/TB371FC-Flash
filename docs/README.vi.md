@@ -10,6 +10,10 @@ Công cụ nạp firmware trên Windows x64 dành riêng cho Lenovo **TB371FC**,
 
 Chọn [gói kernel đã ký](../kernel-edl/README.md). Không cần đăng ký kernel hiện tại. Nếu chỉ có một bản nền, ứng dụng tự chọn. Nếu có nhiều bản, hãy chọn bản nền đã cài ban đầu. Dừng lại nếu không chắc chắn. Ở chế độ 9008, ngắt các thiết bị khác và tự xác nhận TB371FC, khe A đang hoạt động và cổng COM.
 
+## v2.1.3 · Tải danh sách gói qua proxy
+
+Nếu không kết nối được với `raw.githubusercontent.com`, Flash sẽ yêu cầu cùng một tệp danh sách qua API GitHub thêm một lần. Flash vẫn kiểm tra chứng chỉ và gói như trước. Nếu cả hai lần đều thất bại, ứng dụng giữ danh sách đã tải gần nhất cho đến khi đóng. Hãy xem thông báo trên màn hình và nhật ký hoạt động. Sau khi thử lại qua API, danh sách sẽ tự làm mới sau 5 phút. Bạn vẫn có thể làm mới thủ công bất cứ lúc nào.
+
 ## v2.1.2 · Khóa lại bootloader
 
 Giống như tập lệnh R5, chức năng khóa lại riêng không kiểm tra tên sản phẩm Fastboot và không yêu cầu phiên ADB trước đó. Chỉ kết nối một TB371FC trong suốt quá trình. Nếu đã khóa, ứng dụng chỉ yêu cầu khởi động lại. Nếu chưa khóa và `partition-size:proinfo` trả về giá trị trống, ứng dụng sẽ dừng. Flash không tạo phân vùng hay sửa GPT.

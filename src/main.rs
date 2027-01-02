@@ -853,7 +853,8 @@ struct App {
     driver: Option<edl::Driver>,
     state: Option<monitor::State>,
     usb: Option<usb_speed::Link>,
-    feed: Option<Receiver<Option<releases::Feed>>>,
+    feed: Option<Receiver<releases::Refresh>>,
+    list_error: Option<releases::ListError>,
     items: Vec<Value>,
     catalog_page: usize,
     refresh_due: std::time::Instant,
@@ -1012,6 +1013,72 @@ impl App {
         self.progress = n;
     }
 }
+impl App {
+    fn finish_refresh(&mut self, update: releases::Refresh) {
+        self.feed = None;
+        if update.diagnostics.used_contents {
+            self.refresh_due = std::time::Instant::now() + releases::CONTENTS_PERIOD;
+        }
+        self.list_error = update.feed.is_none().then_some(
+            update.diagnostics.error.unwrap_or(releases::ListError::Other),
+        );
+        for line in update.diagnostics.lines {
+            self.history.push("GitHub", &line);
+        }
+        match update.feed {
+            Some(feed) if feed.partial && self.remote.is_some() && !self.items.is_empty() => {
+                // Keep the last complete list while admitting newly verified packages.
+                for row in feed.items.iter().filter(|p| matches!(kind(p), "edl_force49" | "kernel_edl")) {
+                    let file = row["file"].as_str().unwrap();
+                    if let Some(tag) = feed.tags.get(file) {
+                        if let Some(existing) = self.items.iter().find(|p| p["file"] == file) {
+                            if existing != row { continue; }
+                        } else {
+                            self.items.push(row.clone());
+                        }
+                        self.remote.as_mut().unwrap().insert(file.to_owned(), tag.clone());
+                    }
+                }
+                self.history
+                    .push("GitHub", "일부 목록 조회 실패 · 기존 목록 유지");
+            }
+            Some(mut feed) => {
+                force_catalog::add_local(&mut feed.items, Path::new(&self.dir));
+                if feed.partial {
+                    self.history
+                        .push("GitHub", "일부 목록 조회 실패 · 새로고침하세요");
+                }
+                let changed =
+                    self.items != feed.items || self.remote.as_ref() != Some(&feed.tags);
+                if changed {
+                    let prior = self.items.get(self.pick).and_then(|p| {
+                        feed.items
+                            .iter()
+                            .position(|candidate| candidate["file"] == p["file"])
+                    });
+                    self.pick = prior.unwrap_or(0);
+                    if prior.is_none() {
+                        self.catalog_page = 0;
+                    }
+                    if matches!(self.tab, 0 | 3) {
+                        self.clear_consent();
+                    }
+                    self.history.push(
+                        "GitHub",
+                        &format!("{} · {}", feed.items.len(), feed.tags.len()),
+                    );
+                    self.items = feed.items;
+                    self.remote = Some(feed.tags);
+                }
+            }
+            None => {
+                // Keep the last valid in-session catalog; never fill from unverified JSON.
+                self.history.push("GitHub", "조회 실패");
+            }
+        }
+    }
+}
+
 impl eframe::App for App {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         let (languages, lang) = (self.languages.clone(), self.language);
@@ -1103,58 +1170,11 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(250));
             if self.worker.is_none() {
                 match rx.try_recv() {
-                    Ok(Some(feed)) if feed.partial && self.remote.is_some() && !self.items.is_empty() => {
-                        // Keep the last complete list while admitting newly verified packages.
-                        for row in feed.items.iter().filter(|p| matches!(kind(p), "edl_force49" | "kernel_edl")) {
-                            let file = row["file"].as_str().unwrap();
-                            if let Some(tag) = feed.tags.get(file) {
-                                if let Some(existing) = self.items.iter().find(|p| p["file"] == file) {
-                                    if existing != row { continue; }
-                                } else {
-                                    self.items.push(row.clone());
-                                }
-                                self.remote.as_mut().unwrap().insert(file.to_owned(), tag.clone());
-                            }
-                        }
-                        self.history
-                            .push("GitHub", "일부 목록 조회 실패 · 기존 목록 유지");
-                        self.feed = None;
-                    }
-                    Ok(Some(mut feed)) => {
-                        force_catalog::add_local(&mut feed.items, Path::new(&self.dir));
-                        if feed.partial {
-                            self.history
-                                .push("GitHub", "일부 목록 조회 실패 · 새로고침하세요");
-                        }
-                        let changed =
-                            self.items != feed.items || self.remote.as_ref() != Some(&feed.tags);
-                        if changed {
-                            let prior = self.items.get(self.pick).and_then(|p| {
-                                feed.items
-                                    .iter()
-                                    .position(|candidate| candidate["file"] == p["file"])
-                            });
-                            self.pick = prior.unwrap_or(0);
-                            if prior.is_none() {
-                                self.catalog_page = 0;
-                            }
-                            if matches!(self.tab, 0 | 3) {
-                                self.clear_consent();
-                            }
-                            self.history.push(
-                                "GitHub",
-                                &format!("{} · {}", feed.items.len(), feed.tags.len()),
-                            );
-                            self.items = feed.items;
-                            self.remote = Some(feed.tags);
-                        }
-                        self.feed = None;
-                    }
-                    Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
-                        // Keep the last valid in-session catalog; never fill from unverified JSON.
-                        self.history.push("GitHub", "조회 실패");
-                        self.feed = None;
-                    }
+                    Ok(update) => self.finish_refresh(update),
+                    Err(mpsc::TryRecvError::Disconnected) => self.finish_refresh(releases::Refresh {
+                        feed: None,
+                        diagnostics: Default::default(),
+                    }),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
             }
@@ -1671,6 +1691,7 @@ fn main() -> Result<()> {
                     ]
                 }),
                 feed: (!inert).then(releases::refresh),
+                list_error: None,
                 catalog_page: if preview_items.len() > 9 {
                     preview_pick / 8
                 } else {

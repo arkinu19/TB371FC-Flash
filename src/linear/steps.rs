@@ -435,8 +435,7 @@ impl App {
             let options = self.options(goal);
             if options.is_empty() {
                 let waiting = self.feed.is_some();
-                let key = if waiting { "@list_wait" } else { "@list_none" };
-                notice(ui, Tone::Info, "", w(lang, key));
+                notice(ui, Tone::Info, "", w(lang, self.list_message()));
                 if act(ui, w(lang, "@reload"), Look::Small, !waiting) {
                     self.refresh_list();
                 }
