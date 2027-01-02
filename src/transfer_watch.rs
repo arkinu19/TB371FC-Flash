@@ -286,8 +286,13 @@ fn run_loader_bounded(
                 diagnostics::event(if resetting { "sahara_timeout=reset" }
                     else if refused.heard { "sahara_timeout=loader" } else { "sahara_timeout=hello" });
                 diagnostics::tool_file(log.path());
-                // A forced stop never qualifies for an automatic retry.
                 let why = if resetting { RESET_TIMEOUT } else { LOADER_TIMEOUT };
+                if !reset && refused.waited && !refused.heard && !refused.failure && !refused.port_error {
+                    refused.empty = true;
+                    refused.error = why.into();
+                    return Ok(Some(refused));
+                }
+                // A forced stop after hearing data, without waiting for HELLO, or during reset never retries.
                 return Ok(Some(Refused { error: why.into(), ..Default::default() }));
             }
             if !status.success() || refused.failure || refused.empty || refused.port_error {
@@ -535,6 +540,41 @@ mod tests {
             assert_eq!(text.matches("tool=powershell exit=").count(), 1, "{text}");
             assert_eq!(ctl.active(), None);
         }
+    }
+
+    #[test]
+    fn a_silent_hello_timeout_qualifies_for_one_reset_retry() {
+        let (tx, _) = mpsc::channel();
+        let ctl = prewrite::Control::default();
+        // 1) First try waits at SAHARA_WAIT_HELLO with zero bytes received -> silent() == true.
+        let mut cmd = ps();
+        cmd.arg(format!("{WAIT}Start-Sleep -Seconds 60"));
+        let failure = ctl.run(prewrite::Phase::Loader, || {
+            run_loader_bounded(&mut cmd, &tx, &ctl,
+                Duration::from_secs(2), Duration::from_secs(4), false)
+        }).unwrap().unwrap();
+        assert_eq!(failure.error, LOADER_TIMEOUT);
+        assert!(failure.silent() && !failure.cut());
+
+        // 2) Timeout without SAHARA_WAIT_HELLO (e.g. stuck opening port) never retries.
+        let mut cmd = ps();
+        cmd.arg("Start-Sleep -Seconds 60");
+        let failure = ctl.run(prewrite::Phase::Loader, || {
+            run_loader_bounded(&mut cmd, &tx, &ctl,
+                Duration::from_secs(2), Duration::from_secs(4), false)
+        }).unwrap().unwrap();
+        assert_eq!(failure.error, LOADER_TIMEOUT);
+        assert!(!failure.silent() && !failure.cut());
+
+        // 3) Timeout after receiving HELLO on first try never retries.
+        let mut cmd = ps();
+        cmd.arg(format!("{WAIT}{HEARD}Start-Sleep -Seconds 60"));
+        let failure = ctl.run(prewrite::Phase::Loader, || {
+            run_loader_bounded(&mut cmd, &tx, &ctl,
+                Duration::from_secs(2), Duration::from_secs(3), false)
+        }).unwrap().unwrap();
+        assert_eq!(failure.error, LOADER_TIMEOUT);
+        assert!(!failure.silent() && !failure.cut());
     }
 
     fn tries(scripts: &[String], back: Option<&str>, safe: bool) -> (Result<String>, Tries, String) {
